@@ -43,18 +43,35 @@ async def test_refresh_rotates_token(client: httpx.AsyncClient, tokens: dict[str
     assert response.json()["refresh_token"] != tokens["refresh_token"]
 
 
-async def test_refresh_reuse_revokes_device(client: httpx.AsyncClient, tokens: dict[str, str]) -> None:
-    rotated = (await client.post("/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})).json()
-    reused = await client.post("/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert reused.status_code == 401
+async def refresh(client: httpx.AsyncClient, token: str) -> httpx.Response:
+    return await client.post("/v1/auth/refresh", json={"refresh_token": token})
 
-    new_token = await client.post("/v1/auth/refresh", json={"refresh_token": rotated["refresh_token"]})
-    access = await client.get("/v1/trips", headers={"Authorization": f"Bearer {rotated['access_token']}"})
-    assert new_token.status_code == 401
+
+async def test_lost_refresh_response_can_be_retried(client: httpx.AsyncClient, tokens: dict[str, str]) -> None:
+    lost = (await refresh(client, tokens["refresh_token"])).json()
+    retry = await refresh(client, tokens["refresh_token"])
+    assert retry.status_code == 200
+    assert (await refresh(client, retry.json()["refresh_token"])).status_code == 200
+    assert lost["refresh_token"] != retry.json()["refresh_token"]
+
+
+async def test_old_token_after_confirmation_revokes_device(client: httpx.AsyncClient, tokens: dict[str, str]) -> None:
+    second = (await refresh(client, tokens["refresh_token"])).json()
+    third = (await refresh(client, second["refresh_token"])).json()
+    assert (await refresh(client, tokens["refresh_token"])).status_code == 401
+    assert (await refresh(client, third["refresh_token"])).status_code == 401
+    access = await client.get("/v1/trips", headers={"Authorization": f"Bearer {third['access_token']}"})
     assert access.status_code == 401
     async with get_sessionmaker()() as session:
         actions = (await session.execute(select(AuditLog.action))).scalars().all()
     assert "refresh_reuse_detected" in actions
+
+
+async def test_replaced_token_revokes_device(client: httpx.AsyncClient, tokens: dict[str, str]) -> None:
+    replaced = (await refresh(client, tokens["refresh_token"])).json()
+    current = (await refresh(client, tokens["refresh_token"])).json()
+    assert (await refresh(client, replaced["refresh_token"])).status_code == 401
+    assert (await refresh(client, current["refresh_token"])).status_code == 401
 
 
 async def test_revoked_device_loses_access(client: httpx.AsyncClient, auth: dict[str, str]) -> None:

@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -13,12 +14,13 @@ from app.security import create_access_token, hash_secret, new_refresh_token, no
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
 
-async def _issue_tokens(session: Session, device: Device) -> TokenResponse:
+async def _issue_tokens(session: Session, device: Device, parent_id: uuid.UUID | None = None) -> TokenResponse:
     settings = get_settings()
     refresh_token = new_refresh_token()
     session.add(
         RefreshToken(
             device_id=device.id,
+            parent_id=parent_id,
             token_hash=hash_secret(refresh_token),
             expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_days),
         )
@@ -71,8 +73,8 @@ async def refresh(body: RefreshRequest, request: Request, session: Session) -> T
     if device is None or device.revoked_at is not None:
         raise invalid
     now = utc_now()
-    if token.used_at is not None:
-        # Un token già usato che ricompare può essere stato rubato: blocco il dispositivo.
+    if token.replaced_at is not None or token.confirmed_at is not None:
+        # Token sostituito o superato: non può più comparire, quindi può essere stato rubato.
         device.revoked_at = now
         session.add(AuditLog(action="refresh_reuse_detected", device_id=device.id))
         await session.commit()
@@ -80,8 +82,21 @@ async def refresh(body: RefreshRequest, request: Request, session: Session) -> T
     if token.expires_at <= now:
         raise invalid
 
-    token.used_at = now
-    tokens = await _issue_tokens(session, device)
+    if token.used_at is not None:
+        # Il telefono non ha confermato il token successivo, per esempio perché la risposta
+        # si è persa in una zona senza rete: lo sostituisco invece di bloccare il dispositivo.
+        await session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.parent_id == token.id, RefreshToken.replaced_at.is_(None))
+            .values(replaced_at=now)
+        )
+        session.add(AuditLog(action="refresh_retried", device_id=device.id))
+    token.used_at = token.used_at or now
+    if token.parent_id is not None:
+        await session.execute(
+            update(RefreshToken).where(RefreshToken.id == token.parent_id).values(confirmed_at=now)
+        )
+    tokens = await _issue_tokens(session, device, parent_id=token.id)
     await session.commit()
     return tokens
 

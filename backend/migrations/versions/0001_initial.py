@@ -37,9 +37,12 @@ def upgrade() -> None:
         "refresh_tokens",
         sa.Column("id", _uuid, primary_key=True),
         sa.Column("device_id", _uuid, sa.ForeignKey("devices.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("parent_id", _uuid, sa.ForeignKey("refresh_tokens.id", ondelete="SET NULL")),
         sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
         sa.Column("expires_at", _time, nullable=False),
         sa.Column("used_at", _time),
+        sa.Column("confirmed_at", _time),
+        sa.Column("replaced_at", _time),
         sa.Column("created_at", _time, nullable=False),
     )
     op.create_index("ix_refresh_tokens_device_id", "refresh_tokens", ["device_id"])
