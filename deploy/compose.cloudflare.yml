@@ -1,0 +1,40 @@
+# Variante per PC senza porte aperte: Cloudflare Tunnel sostituisce Caddy.
+services:
+  caddy:
+    profiles: [caddy]
+
+  cloudflared:
+    image: cloudflare/cloudflared:2025.6.1
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?}
+    depends_on:
+      - api
+    networks:
+      - internal
+      - public
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  backup:
+    build: ./backup-service
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - ./backups:/backups
+      - ./backup.key:/run/backup.key:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
