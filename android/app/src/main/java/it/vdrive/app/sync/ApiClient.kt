@@ -1,0 +1,166 @@
+package it.vdrive.app.sync
+
+import android.content.Context
+import android.os.Build
+import it.vdrive.app.data.FaultEntity
+import it.vdrive.app.data.FuelEntity
+import it.vdrive.app.data.SampleEntity
+import it.vdrive.app.data.TripEntity
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URI
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+
+class SessionExpiredException : IOException("Sessione scaduta")
+
+class ApiClient(context: Context) {
+    private val vault = TokenVault(context)
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .build()
+    private var accessToken: String? = null
+
+    fun pair(serverUrl: String, code: String) {
+        val base = normalizeServerUrl(serverUrl)
+        val body = JSONObject().put("code", code.trim()).put("device_name", Build.MODEL.take(80))
+        val response = execute(request("$base/v1/auth/pair").post(json(body)).build())
+        if (response.first != 200) throw IOException("Abbinamento rifiutato (${response.first})")
+        vault.serverUrl = base
+        store(JSONObject(response.second))
+    }
+
+    fun unpair() {
+        runCatching { call("POST", "/v1/auth/revoke", JSONObject()) }
+        vault.clear()
+        accessToken = null
+    }
+
+    fun deleteServerData() {
+        call("DELETE", "/v1/data", JSONObject().put("confirm", "CANCELLA TUTTO"))
+    }
+
+    fun uploadTripStart(trip: TripEntity) {
+        call("POST", "/v1/trips", JSONObject().put("id", trip.id).put("started_at", iso(trip.startedAt)))
+    }
+
+    fun uploadSamples(tripId: String, samples: List<SampleEntity>) {
+        val items = JSONArray()
+        samples.forEach { items.put(sampleJson(it)) }
+        call("POST", "/v1/trips/$tripId/samples/batch", JSONObject().put("samples", items))
+    }
+
+    fun uploadTripEnd(trip: TripEntity) {
+        call("POST", "/v1/trips/${trip.id}/finish", JSONObject().put("ended_at", iso(trip.endedAt ?: trip.startedAt)))
+    }
+
+    fun uploadFault(fault: FaultEntity) {
+        val body = JSONObject()
+            .put("id", java.util.UUID.nameUUIDFromBytes(fault.id.toByteArray()).toString())
+            .put("code", fault.code)
+            .put("state", fault.state)
+            .put("observed_at", iso(fault.observedAt))
+            .put("trip_id", fault.tripId ?: JSONObject.NULL)
+        call("POST", "/v1/dtc-events", body)
+    }
+
+    fun uploadFuel(entry: FuelEntity) {
+        val body = JSONObject()
+            .put("id", entry.id)
+            .put("filled_at", iso(entry.filledAt))
+            .put("liters", entry.liters)
+            .put("total_eur", entry.totalEur ?: JSONObject.NULL)
+            .put("odometer_km", entry.odometerKm)
+            .put("full_tank", entry.fullTank)
+        call("POST", "/v1/fuel-logs", body)
+    }
+
+    fun deleteFuel(id: String) {
+        call("DELETE", "/v1/fuel-logs/$id", null, acceptNotFound = true)
+    }
+
+    private fun call(method: String, path: String, body: JSONObject?, acceptNotFound: Boolean = false) {
+        repeat(2) { attempt ->
+            val token = accessToken ?: refresh()
+            val base = vault.serverUrl ?: throw SessionExpiredException()
+            val payload = (body ?: JSONObject()).toString().toRequestBody(JSON)
+            val request = request("$base$path")
+                .header("Authorization", "Bearer $token")
+                .method(method, if (body == null) null else payload)
+                .build()
+            val (status, _) = execute(request)
+            when {
+                status in 200..299 || (acceptNotFound && status == 404) -> return
+                status == 401 && attempt == 0 -> accessToken = null
+                status == 401 -> throw SessionExpiredException()
+                else -> throw IOException("Risposta del server: $status")
+            }
+        }
+    }
+
+    private fun refresh(): String {
+        val base = vault.serverUrl ?: throw SessionExpiredException()
+        val token = vault.refreshToken ?: throw SessionExpiredException()
+        val body = JSONObject().put("refresh_token", token)
+        val (status, text) = execute(request("$base/v1/auth/refresh").post(json(body)).build())
+        if (status == 401) throw SessionExpiredException()
+        if (status != 200) throw IOException("Rinnovo sessione non riuscito: $status")
+        return store(JSONObject(text))
+    }
+
+    private fun store(tokens: JSONObject): String {
+        vault.refreshToken = tokens.getString("refresh_token")
+        return tokens.getString("access_token").also { accessToken = it }
+    }
+
+    private fun request(url: String) = Request.Builder().url(url).header("User-Agent", "VDrive-Android")
+
+    private fun json(body: JSONObject) = body.toString().toRequestBody(JSON)
+
+    private fun execute(request: Request): Pair<Int, String> =
+        http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+
+    private fun iso(timeMs: Long) = Instant.ofEpochMilli(timeMs).toString()
+
+    private fun sampleJson(sample: SampleEntity) = JSONObject().apply {
+        put("seq", sample.seq)
+        put("ts", iso(sample.timeMs))
+        putOptional("lat", sample.lat)
+        putOptional("lon", sample.lon)
+        putOptional("accuracy_m", sample.accuracyM)
+        putOptional("altitude_m", sample.altitudeM)
+        putOptional("gps_speed_kmh", sample.gpsSpeedKmh)
+        putOptional("obd_speed_kmh", sample.obdSpeedKmh)
+        putOptional("rpm", sample.rpm)
+        putOptional("coolant_c", sample.coolantC)
+        putOptional("load_pct", sample.loadPercent)
+        putOptional("maf_gs", sample.mafGs)
+        putOptional("map_kpa", sample.mapKpa)
+        putOptional("fuel_lph", sample.fuelLph)
+        putOptional("voltage_v", sample.voltageV)
+    }
+
+    private fun JSONObject.putOptional(name: String, value: Double?) {
+        if (value != null) put(name, value)
+    }
+
+    companion object {
+        private val JSON = "application/json".toMediaType()
+
+        /** Accetta solo indirizzi HTTPS, senza credenziali o percorsi. */
+        fun normalizeServerUrl(value: String): String {
+            val uri = URI(value.trim().trimEnd('/'))
+            require(uri.scheme.equals("https", ignoreCase = true)) { "Serve un indirizzo https" }
+            require(!uri.host.isNullOrBlank() && uri.userInfo == null) { "Indirizzo non valido" }
+            require(uri.path.isNullOrEmpty() && uri.query == null) { "Inserisci solo l'indirizzo del server" }
+            return "https://${uri.authority}"
+        }
+    }
+}

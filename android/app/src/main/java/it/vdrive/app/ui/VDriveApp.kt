@@ -16,7 +16,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -25,12 +27,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import it.vdrive.app.AppStore
+import it.vdrive.app.ui.screens.ConnectionTestScreen
 import it.vdrive.app.ui.screens.DiagnosticsScreen
 import it.vdrive.app.ui.screens.FuelScreen
 import it.vdrive.app.ui.screens.HomeScreen
 import it.vdrive.app.ui.screens.LiveScreen
 import it.vdrive.app.ui.screens.MoreScreen
 import it.vdrive.app.ui.screens.SettingsScreen
+import it.vdrive.app.ui.screens.SetupScreen
 import it.vdrive.app.ui.screens.StatsScreen
 import it.vdrive.app.ui.screens.TripDetailScreen
 import it.vdrive.app.ui.screens.TripsScreen
@@ -47,7 +52,9 @@ private val tabs = listOf(
 )
 
 @Composable
-fun VDriveApp(onOpenConnectionTest: () -> Unit) {
+fun VDriveApp() {
+    val context = LocalContext.current
+    val startDestination = remember { if (AppStore.adapterAddress(context) == null) "setup" else "home" }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -55,6 +62,7 @@ fun VDriveApp(onOpenConnectionTest: () -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
+            if (currentRoute == "setup") return@Scaffold
             NavigationBar(containerColor = VDriveColors.Surface) {
                 tabs.forEach { tab ->
                     NavigationBarItem(
@@ -82,10 +90,24 @@ fun VDriveApp(onOpenConnectionTest: () -> Unit) {
     ) { padding ->
         NavHost(
             navController = navController,
-            startDestination = "home",
+            startDestination = startDestination,
             modifier = Modifier.padding(padding),
         ) {
-            composable("home") { HomeScreen(onOpenTrip = { navController.navigate("trip/$it") }) }
+            composable("setup") {
+                SetupScreen(
+                    onDone = {
+                        navController.navigate("home") {
+                            popUpTo("setup") { inclusive = true }
+                        }
+                    },
+                )
+            }
+            composable("home") {
+                HomeScreen(
+                    onOpenTrip = { navController.navigate("trip/$it") },
+                    onOpenDiagnostics = { navController.navigate("diagnostics") },
+                )
+            }
             composable("live") { LiveScreen() }
             composable("trips") { TripsScreen(onOpenTrip = { navController.navigate("trip/$it") }) }
             composable("stats") { StatsScreen() }
@@ -95,15 +117,16 @@ fun VDriveApp(onOpenConnectionTest: () -> Unit) {
             composable("settings") {
                 SettingsScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenConnectionTest = onOpenConnectionTest,
+                    onNavigate = { navController.navigate(it) },
                 )
             }
+            composable("connection-test") { ConnectionTestScreen(onBack = { navController.popBackStack() }) }
             composable(
                 route = "trip/{id}",
-                arguments = listOf(navArgument("id") { type = NavType.IntType }),
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
             ) { entry ->
                 TripDetailScreen(
-                    tripId = entry.arguments?.getInt("id") ?: 0,
+                    tripId = entry.arguments?.getString("id").orEmpty(),
                     onBack = { navController.popBackStack() },
                 )
             }

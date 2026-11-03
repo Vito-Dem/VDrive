@@ -24,6 +24,8 @@ router = APIRouter(prefix="/v1", tags=["records"])
 
 @router.post("/dtc-events", response_model=DtcEventOut)
 async def add_dtc_event(body: DtcEventIn, device: CurrentDevice, session: Session) -> DtcEvent:
+    if body.trip_id is not None and await session.get(Trip, body.trip_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Viaggio non trovato")
     await session.execute(insert(DtcEvent).values(**body.model_dump()).on_conflict_do_nothing())
     await session.commit()
     return await session.get_one(DtcEvent, body.id)

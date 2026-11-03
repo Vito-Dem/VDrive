@@ -4,6 +4,7 @@ import android.companion.AssociationInfo
 import android.companion.CompanionDeviceService
 import android.companion.DevicePresenceEvent
 import android.content.Intent
+import it.vdrive.app.recording.RecordingService
 
 /** Android la avvia solo quando il dispositivo associato (Uconnect) si connette o si disconnette. */
 class CarCompanionService : CompanionDeviceService() {
@@ -26,16 +27,16 @@ class CarCompanionService : CompanionDeviceService() {
     }
 
     private fun carConnected() {
-        ProbeStore.log(this, "Uconnect connesso: avvio il controllo del vLinker")
+        AppStore.log(this, "Uconnect connesso: avvio il registratore")
         try {
-            startForegroundService(Intent(this, ProbeService::class.java))
+            startForegroundService(Intent(this, RecordingService::class.java))
         } catch (error: RuntimeException) {
-            ProbeStore.log(this, "ERRORE avvio in background: ${error.javaClass.simpleName}: ${error.message}")
+            AppStore.log(this, "ERRORE avvio in background: ${error.javaClass.simpleName}: ${error.message}")
         }
     }
 
     private fun carDisconnected() {
-        ProbeStore.log(this, "Uconnect disconnesso")
-        ProbeService.requestStop()
+        AppStore.log(this, "Uconnect disconnesso")
+        RecordingService.requestStop()
     }
 }

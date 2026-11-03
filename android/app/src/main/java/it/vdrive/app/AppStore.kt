@@ -6,12 +6,14 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /** Salva configurazione e log sul telefono. Nessun dato esce dall'app, salvo condivisione manuale. */
-object ProbeStore {
-    private const val PREFS = "probe"
+object AppStore {
+    private const val PREFS = "vdrive"
     private const val KEY_ADAPTER_ADDRESS = "adapter_address"
     private const val KEY_ADAPTER_NAME = "adapter_name"
     private const val KEY_CAR_NAME = "car_name"
-    private const val LOG_FILE = "probe-log.txt"
+    private const val KEY_LAST_SYNC = "last_sync"
+    private const val KEY_SYNC_ERROR = "sync_error"
+    private const val LOG_FILE = "connection-log.txt"
     private val timeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -34,6 +36,18 @@ object ProbeStore {
     }
 
     fun carName(context: Context): String? = prefs(context).getString(KEY_CAR_NAME, null)
+
+    fun setLastSync(context: Context, timeMs: Long?, error: String?) {
+        prefs(context).edit().apply {
+            if (timeMs != null) putLong(KEY_LAST_SYNC, timeMs)
+            putString(KEY_SYNC_ERROR, error)
+        }.apply()
+    }
+
+    fun lastSync(context: Context): Long? =
+        prefs(context).getLong(KEY_LAST_SYNC, 0).takeIf { it > 0 }
+
+    fun syncError(context: Context): String? = prefs(context).getString(KEY_SYNC_ERROR, null)
 
     private fun logFile(context: Context) = File(context.filesDir, LOG_FILE)
 

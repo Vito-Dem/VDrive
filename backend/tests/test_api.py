@@ -99,6 +99,8 @@ async def test_dtc_validation_and_idempotency(client: httpx.AsyncClient, auth: d
     assert len((await client.get("/v1/dtc-events", headers=auth)).json()) == 1
     bad = {**event, "id": str(uuid.uuid4()), "code": "X1234"}
     assert (await client.post("/v1/dtc-events", headers=auth, json=bad)).status_code == 422
+    orphan = {**event, "id": str(uuid.uuid4()), "trip_id": str(uuid.uuid4())}
+    assert (await client.post("/v1/dtc-events", headers=auth, json=orphan)).status_code == 404
 
 
 async def test_stats_use_real_fuel_logs(client: httpx.AsyncClient, auth: dict[str, str]) -> None:

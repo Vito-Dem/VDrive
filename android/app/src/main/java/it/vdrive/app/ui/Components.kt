@@ -62,23 +62,9 @@ fun ScreenColumn(
                 }
             }
             Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-            SampleBadge()
         }
         content()
     }
-}
-
-@Composable
-fun SampleBadge() {
-    Text(
-        text = "Dati di esempio",
-        style = MaterialTheme.typography.labelMedium,
-        color = VDriveColors.Warning,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(VDriveColors.SurfaceHigh)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    )
 }
 
 @Composable
@@ -177,31 +163,10 @@ fun BarChart(entries: List<Pair<String, Float>>) {
     }
 }
 
-/** Anteprima del percorso. La mappa OpenStreetMap vera arriva con la fase 4. */
 @Composable
-fun RouteSketch(points: List<Offset>, modifier: Modifier = Modifier) {
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(190.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(VDriveColors.SurfaceHigh),
-    ) {
-        if (points.size < 2) return@Canvas
-        val path = Path()
-        points.forEachIndexed { index, point ->
-            val x = point.x * size.width
-            val y = point.y * size.height
-            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        drawPath(
-            path = path,
-            color = VDriveColors.RedText,
-            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        val start = points.first()
-        val end = points.last()
-        drawCircle(VDriveColors.Good, 6.dp.toPx(), Offset(start.x * size.width, start.y * size.height))
-        drawCircle(Color.White, 6.dp.toPx(), Offset(end.x * size.width, end.y * size.height))
+fun EmptyMessage(title: String, message: String) {
+    VCard {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = VDriveColors.TextSecondary)
     }
 }
