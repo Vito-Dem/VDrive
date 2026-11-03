@@ -6,7 +6,7 @@ App Android personale per statistiche, errori e percorsi della mia auto, con bac
 - **Backend:** FastAPI e PostgreSQL, con HTTPS, backup cifrati e test automatici.
 - **OBD:** sola lettura. VDrive non cancella errori e non modifica la centralina.
 
-Documentazione: [installazione](docs/INSTALLAZIONE.md), [sicurezza](docs/SICUREZZA.md), [API](docs/API.md), [piano](docs/PIANO.md).
+Documentazione: [Windows e Cloudflare](docs/WINDOWS-CLOUDFLARE.md), [installazione](docs/INSTALLAZIONE.md), [sicurezza](docs/SICUREZZA.md), [API](docs/API.md), [piano](docs/PIANO.md).
 
 ## Installare l'app
 

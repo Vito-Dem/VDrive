@@ -90,6 +90,7 @@ async def test_security_headers_are_present(client: httpx.AsyncClient, auth: dic
     response = await client.get("/v1/trips", headers=auth)
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["cache-control"] == "no-store"
+    assert response.headers["strict-transport-security"] == "max-age=31536000"
 
 
 async def test_dtc_validation_and_idempotency(client: httpx.AsyncClient, auth: dict[str, str]) -> None:

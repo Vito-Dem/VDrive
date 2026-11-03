@@ -110,3 +110,46 @@ jobs:
         if: failure()
         working-directory: deploy
         run: docker compose logs --no-color --tail 80
+
+  cloudflare-variant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the Windows and Cloudflare variant
+        working-directory: deploy
+        run: |
+          {
+            echo VDRIVE_DOMAIN=localhost
+            echo POSTGRES_PASSWORD=$(openssl rand -hex 32)
+            echo VDRIVE_APP_DB_PASSWORD=$(openssl rand -hex 32)
+            echo VDRIVE_JWT_SECRET=$(openssl rand -hex 48)
+            echo TUNNEL_TOKEN=not-a-real-token-used-only-for-this-test
+          } > .env
+          openssl rand -hex 48 > backup.key
+          mkdir -p backups
+          chmod 777 backups
+          chmod 644 backup.key
+          docker compose -f compose.yml -f compose.cloudflare.yml up -d --build api backup
+      - name: Test no open ports, backup and restore
+        working-directory: deploy
+        run: |
+          compose="docker compose -f compose.yml -f compose.cloudflare.yml"
+          health='import urllib.request as u; u.urlopen("http://localhost:8000/healthz")'
+          for attempt in $(seq 1 60); do
+            $compose exec -T api python -c "$health" && break
+            sleep 2
+          done
+          $compose exec -T api python -c "$health"
+          test -z "$($compose ps --format '{{.Publishers}}' | grep -E '0\.0\.0\.0|:::' || true)"
+
+          code=$($compose exec -T api python -m app.cli pair-code | sed -n 's/^Codice: //p')
+          test -n "$code"
+          $compose run --rm backup once
+          file=$(ls backups | head -1)
+          test -n "$file"
+          ! grep -aq 'PGDMP' "backups/$file"
+          $compose run --rm --entrypoint /usr/local/bin/restore.sh backup "$file"
+      - name: Show logs on failure
+        if: failure()
+        working-directory: deploy
+        run: docker compose -f compose.yml -f compose.cloudflare.yml logs --no-color --tail 80
