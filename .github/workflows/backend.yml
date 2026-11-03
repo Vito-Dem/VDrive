@@ -60,9 +60,7 @@ jobs:
       - name: Build image
         run: docker build -t vdrive-api:test backend
       - name: Scan image
-        uses: aquasecurity/trivy-action@0.33.1
-        with:
-          image-ref: vdrive-api:test
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+        run: |
+          docker save -o "$RUNNER_TEMP/image.tar" vdrive-api:test
+          docker run --rm -v "$RUNNER_TEMP:/scan:ro" aquasec/trivy:latest image \
+            --input /scan/image.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
