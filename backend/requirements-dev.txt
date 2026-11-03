@@ -1,6 +1,6 @@
 -r requirements.txt
-bandit==1.8.3
+bandit==1.9.4
 httpx==0.28.1
-pip-audit==2.9.0
-pytest==8.3.5
-pytest-asyncio==0.26.0
+pip-audit
+pytest==9.2.0
+pytest-asyncio==1.4.1.post1

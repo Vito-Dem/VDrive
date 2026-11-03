@@ -62,5 +62,5 @@ jobs:
       - name: Scan image
         run: |
           docker save -o "$RUNNER_TEMP/image.tar" vdrive-api:test
-          docker run --rm -v "$RUNNER_TEMP:/scan:ro" aquasec/trivy:latest image \
+          docker run --rm -v "$RUNNER_TEMP:/scan:ro" aquasec/trivy:0.76.1 image \
             --input /scan/image.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
