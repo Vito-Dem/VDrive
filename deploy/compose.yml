@@ -1,0 +1,88 @@
+name: vdrive
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vdrive
+      POSTGRES_USER: vdrive_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      VDRIVE_APP_DB_PASSWORD: ${VDRIVE_APP_DB_PASSWORD:?}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vdrive_owner -d vdrive"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: vdrive-api:local
+    build: ../backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      VDRIVE_DATABASE_URL: postgresql+asyncpg://vdrive_owner:${POSTGRES_PASSWORD}@db:5432/vdrive
+      VDRIVE_JWT_SECRET: ${VDRIVE_JWT_SECRET:?}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    image: vdrive-api:local
+    build: ../backend
+    restart: unless-stopped
+    environment:
+      VDRIVE_DATABASE_URL: postgresql+asyncpg://vdrive_app:${VDRIVE_APP_DB_PASSWORD}@db:5432/vdrive
+      VDRIVE_JWT_SECRET: ${VDRIVE_JWT_SECRET:?}
+      VDRIVE_ENVIRONMENT: production
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      VDRIVE_DOMAIN: ${VDRIVE_DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+    networks:
+      - internal
+      - public
+
+networks:
+  internal:
+    internal: true
+  public:
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

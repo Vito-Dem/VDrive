@@ -1,0 +1,7 @@
+alembic
+asyncpg
+fastapi
+pydantic-settings
+pyjwt
+sqlalchemy[asyncio]
+uvicorn[standard]

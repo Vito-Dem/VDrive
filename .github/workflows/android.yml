@@ -2,7 +2,9 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
   workflow_dispatch:
 
 permissions:
@@ -29,11 +31,12 @@ jobs:
             echo "VDRIVE_KEYSTORE=$RUNNER_TEMP/vdrive.keystore" >> "$GITHUB_ENV"
           fi
       - name: Test and build APK
+        working-directory: android
         env:
           VDRIVE_KEYSTORE_PASSWORD: ${{ secrets.VDRIVE_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: VDrive-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
