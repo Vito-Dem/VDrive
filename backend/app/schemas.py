@@ -1,5 +1,6 @@
 import re
 import uuid
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
@@ -12,6 +13,16 @@ class ApiModel(BaseModel):
 class PairRequest(ApiModel):
     code: str = Field(min_length=12, max_length=20)
     device_name: str = Field(min_length=1, max_length=80)
+
+
+class WebLoginRequest(ApiModel):
+    code: str = Field(min_length=12, max_length=20)
+    device_name: str = Field(default="Browser", min_length=1, max_length=80)
+
+
+class WebSessionOut(ApiModel):
+    device_name: str
+    created_at: AwareDatetime
 
 
 class RefreshRequest(ApiModel):
@@ -127,6 +138,46 @@ class StatsSummary(ApiModel):
     trip_liters_per_100km: float | None
     real_liters_per_100km: float | None
     calibration_factor: float | None
+
+
+class SeriesPoint(ApiModel):
+    period: date
+    trips: int
+    distance_km: float
+    duration_s: int
+    max_kmh: float
+    average_kmh: float
+    fuel_l: float | None
+    liters_per_100km: float | None
+
+
+class DistributionBand(ApiModel):
+    label: str
+    samples: int
+
+
+class DrivingSlot(ApiModel):
+    weekday: int = Field(ge=1, le=7)
+    hour: int = Field(ge=0, le=23)
+    trips: int
+    distance_km: float
+
+
+class DistributionOut(ApiModel):
+    speed: list[DistributionBand]
+    rpm: list[DistributionBand]
+    slots: list[DrivingSlot]
+
+
+class TripSamplePoint(ApiModel):
+    ts: AwareDatetime
+    speed_kmh: float | None
+    rpm: float | None
+    coolant_c: float | None
+    load_pct: float | None
+    voltage_v: float | None
+    fuel_lph: float | None
+    altitude_m: float | None
 
 
 class DeleteDataRequest(ApiModel):

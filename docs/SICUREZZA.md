@@ -12,6 +12,7 @@ I percorsi GPS rivelano abitudini e luoghi privati. Il sistema raccoglie solo da
 | Accesso | Nessuna registrazione pubblica. Abbinamento con codice monouso. |
 | Sessioni | Access token da 15 minuti e refresh token a rotazione, salvati sul server solo come hash. |
 | Token rubati | Un token vecchio o sostituito blocca il dispositivo. Se una risposta si perde, il telefono può ritentare. |
+| Sito web | Accesso con codice monouso, come il telefono. Cookie `__Host-` HttpOnly, Secure e SameSite=Strict, valido 30 giorni. Con il cookie si può solo leggere: scritture e cancellazioni richiedono il token dell'app. Login e uscita controllano anche l'origine della richiesta. CSP senza script inline. |
 | Telefono | Refresh token cifrato con Android Keystore, nessun backup automatico, solo HTTPS. |
 | Trasporto | Solo HTTPS con HSTS. |
 | API | Validazione stretta, limiti di dimensione e di tentativi. Documentazione disattivata in produzione. |
@@ -28,7 +29,8 @@ I percorsi GPS rivelano abitudini e luoghi privati. Il sistema raccoglie solo da
 - La sicurezza del server dipende da firewall, aggiornamenti del sistema e backup.
 - I dati prima dell'attivazione di una zona privata non vengono modificati.
 
-## Se perdi il telefono
+## Se perdi il telefono o un PC con il sito aperto
 
-1. Revoca il dispositivo con `python -m app.cli revoke`.
-2. Installa l'app sul nuovo telefono e abbinalo con un nuovo codice.
+1. Elenca i dispositivi con `python -m app.cli devices`: i browser compaiono come `Web · …`.
+2. Revoca quello perso con `python -m app.cli revoke ID`.
+3. Abbina il nuovo telefono o browser con un nuovo codice.

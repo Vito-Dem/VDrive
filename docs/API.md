@@ -1,6 +1,6 @@
 # API
 
-Base: `https://server/v1`. Tutte le richieste, tranne `/auth/pair` e `/auth/refresh`, richiedono `Authorization: Bearer TOKEN`.
+Base: `https://server/v1`. Tutte le richieste, tranne `/auth/pair`, `/auth/refresh` e `/web/login`, richiedono `Authorization: Bearer TOKEN`. Le richieste GET accettano anche il cookie di sessione del sito web.
 
 | Metodo | Percorso | Scopo |
 |---|---|---|
@@ -17,6 +17,12 @@ Base: `https://server/v1`. Tutte le richieste, tranne `/auth/pair` e `/auth/refr
 | POST/GET | `/fuel-logs` | Salva o elenca i rifornimenti |
 | DELETE | `/fuel-logs/{id}` | Elimina un rifornimento |
 | GET | `/stats?from=&to=` | Statistiche del periodo |
+| GET | `/stats/series?from=&to=&bucket=&tz=` | Totali per giorno, settimana o mese, nel fuso indicato (predefinito `Europe/Rome`) |
+| GET | `/stats/distribution?from=&to=&tz=` | Tempo per fascia di velocità e di giri, viaggi per giorno e ora |
+| GET | `/trips/{id}/samples?points=` | Serie temporali del viaggio per i grafici, senza coordinate |
+| POST | `/web/login` | Accesso del sito con codice monouso: imposta il cookie |
+| GET | `/web/session` | Sessione corrente del sito |
+| POST | `/web/logout` | Revoca la sessione del sito |
 | GET | `/export` | Esporta i dati del server |
 | DELETE | `/data` | Cancella i dati, con conferma `CANCELLA TUTTO` |
 
