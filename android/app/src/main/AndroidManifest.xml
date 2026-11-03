@@ -18,7 +18,7 @@
     <application
         android:allowBackup="false"
         android:label="VDrive"
-        android:theme="@android:style/Theme.Material.Light">
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".MainActivity"
@@ -28,6 +28,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ProbeActivity"
+            android:exported="false"
+            android:label="Prova connessione"
+            android:theme="@android:style/Theme.Material.Light" />
 
         <service
             android:name=".CarCompanionService"

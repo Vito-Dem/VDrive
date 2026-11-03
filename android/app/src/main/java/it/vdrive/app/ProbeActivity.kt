@@ -25,7 +25,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 @SuppressLint("MissingPermission", "SetTextI18n")
-class MainActivity : Activity() {
+class ProbeActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var logView: TextView
     private val handler = Handler(Looper.getMainLooper())
@@ -153,13 +153,13 @@ class MainActivity : Activity() {
 
             override fun onAssociationCreated(associationInfo: AssociationInfo) {
                 observePresence(manager, associationInfo)
-                ProbeStore.saveCarName(this@MainActivity, device.name.orEmpty())
-                ProbeStore.log(this@MainActivity, "Uconnect associato: ${device.name} (${device.address})")
+                ProbeStore.saveCarName(this@ProbeActivity, device.name.orEmpty())
+                ProbeStore.log(this@ProbeActivity, "Uconnect associato: ${device.name} (${device.address})")
                 renderState()
             }
 
             override fun onFailure(error: CharSequence?) {
-                ProbeStore.log(this@MainActivity, "ERRORE associazione: $error")
+                ProbeStore.log(this@ProbeActivity, "ERRORE associazione: $error")
                 renderState()
             }
         })

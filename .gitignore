@@ -2,6 +2,9 @@
 .idea/
 .kotlin/
 build/
-app/build/
 local.properties
 *.iml
+.env
+*.keystore
+__pycache__/
+.venv/
