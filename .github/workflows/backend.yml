@@ -1,0 +1,68 @@
+name: Backend
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "deploy/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: vdrive
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: vdrive_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vdrive"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      VDRIVE_DATABASE_URL: postgresql+asyncpg://vdrive:test-only@localhost:5432/vdrive_test
+      VDRIVE_JWT_SECRET: test-secret-used-only-by-automated-tests
+      VDRIVE_ENVIRONMENT: test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Apply migrations
+        run: alembic upgrade head
+      - name: Check models match migrations
+        run: alembic check
+      - name: Test downgrade
+        run: alembic downgrade base && alembic upgrade head
+      - run: pytest -q
+      - run: bandit -q -r app
+      - run: pip-audit -r requirements.txt
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t vdrive-api:test backend
+      - name: Scan image
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: vdrive-api:test
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

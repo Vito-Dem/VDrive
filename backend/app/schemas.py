@@ -1,0 +1,133 @@
+import re
+import uuid
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class PairRequest(ApiModel):
+    code: str = Field(min_length=12, max_length=20)
+    device_name: str = Field(min_length=1, max_length=80)
+
+
+class RefreshRequest(ApiModel):
+    refresh_token: str = Field(min_length=32, max_length=128)
+
+
+class TokenResponse(ApiModel):
+    access_token: str
+    refresh_token: str
+    expires_in: int
+    token_type: Literal["bearer"] = "bearer"
+
+
+class TripCreate(ApiModel):
+    id: uuid.UUID
+    started_at: AwareDatetime
+
+
+class SampleIn(ApiModel):
+    seq: int = Field(ge=0, le=2_000_000)
+    ts: AwareDatetime
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0, le=100_000)
+    altitude_m: float | None = Field(default=None, ge=-1_000, le=10_000)
+    gps_speed_kmh: float | None = Field(default=None, ge=0, le=400)
+    obd_speed_kmh: float | None = Field(default=None, ge=0, le=300)
+    rpm: float | None = Field(default=None, ge=0, le=16_384)
+    coolant_c: float | None = Field(default=None, ge=-40, le=215)
+    load_pct: float | None = Field(default=None, ge=0, le=100)
+    maf_gs: float | None = Field(default=None, ge=0, le=656)
+    map_kpa: float | None = Field(default=None, ge=0, le=255)
+    fuel_lph: float | None = Field(default=None, ge=0, le=3_277)
+    voltage_v: float | None = Field(default=None, ge=0, le=36)
+
+
+class SampleBatch(ApiModel):
+    samples: list[SampleIn] = Field(min_length=1, max_length=2_000)
+
+
+class BatchResult(ApiModel):
+    received: int
+    stored: int
+
+
+class TripFinish(ApiModel):
+    ended_at: AwareDatetime
+
+
+class StatsOut(ApiModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    distance_km: float
+    duration_s: int
+    average_kmh: float
+    max_kmh: float
+    idle_pct: float
+    fuel_l: float | None
+    fuel_estimated: bool
+
+
+class TripOut(ApiModel):
+    id: uuid.UUID
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None
+    stats: StatsOut | None
+
+
+def _valid_dtc(value: str) -> str:
+    code = value.upper()
+    if not re.fullmatch(r"[PCBU][0-9A-F]{4}", code):
+        raise ValueError("Codice errore non valido")
+    return code
+
+
+DtcCode = Annotated[str, Field(min_length=5, max_length=5), AfterValidator(_valid_dtc)]
+
+
+class DtcEventIn(ApiModel):
+    id: uuid.UUID
+    code: DtcCode
+    state: Literal["stored", "pending", "permanent"]
+    observed_at: AwareDatetime
+    trip_id: uuid.UUID | None = None
+
+
+class DtcEventOut(DtcEventIn):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class FuelLogIn(ApiModel):
+    id: uuid.UUID
+    filled_at: AwareDatetime
+    liters: float = Field(gt=0, le=200)
+    total_eur: float | None = Field(default=None, ge=0, le=1_000)
+    odometer_km: int = Field(ge=0, le=2_000_000)
+    full_tank: bool = True
+
+
+class FuelLogOut(FuelLogIn):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class StatsSummary(ApiModel):
+    trips: int
+    distance_km: float
+    duration_s: int
+    average_kmh: float
+    max_kmh: float
+    idle_pct: float
+    trip_fuel_l: float | None
+    trip_fuel_estimated: bool
+    trip_liters_per_100km: float | None
+    real_liters_per_100km: float | None
+    calibration_factor: float | None
+
+
+class DeleteDataRequest(ApiModel):
+    confirm: Literal["CANCELLA TUTTO"]
