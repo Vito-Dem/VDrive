@@ -1,25 +1,23 @@
 # VDrive
 
-App Android personale per statistiche, errori e percorsi della mia auto, con backend su server proprio. Il piano completo è in [docs/PIANO.md](docs/PIANO.md).
+App Android personale per statistiche, errori e percorsi della mia auto, con backend su server proprio.
 
-## Stato
+- **App:** registra OBD e GPS sul telefono, mostra dati live, viaggi, mappe OpenStreetMap, statistiche, errori e rifornimenti.
+- **Backend:** FastAPI e PostgreSQL, con HTTPS, backup cifrati e test automatici.
+- **OBD:** sola lettura. VDrive non cancella errori e non modifica la centralina.
 
-Fase 1: interfaccia con **dati di esempio**. Home, Live, Viaggi, Statistiche, Diagnosi e Rifornimenti non leggono ancora dall'auto.
+Documentazione: [installazione](docs/INSTALLAZIONE.md), [sicurezza](docs/SICUREZZA.md), [API](docs/API.md), [piano](docs/PIANO.md).
 
-Il lato OBD è in sola lettura: una whitelist impedisce comandi come `04`.
-
-## APK
+## Installare l'app
 
 GitHub Actions compila l'APK a ogni modifica in `android/`. Apri la build riuscita più recente in **Actions**, scarica **VDrive-apk** da **Artifacts**, estrai lo zip e installa l'APK. Serve Android 13 o superiore.
 
-## Prova connessione
-
-Da **Altro → Impostazioni → Apri prova connessione**:
+## Prima prova in auto
 
 1. Abbina Uconnect e vLinker nelle impostazioni Bluetooth del telefono.
-2. Completa i passaggi da 1 a 4.
-3. Con il motore acceso, premi **Prova subito** e verifica che il vLinker risponda.
-4. Con l'app in background, spegni e riaccendi l'auto: nel log devono comparire `Uconnect connesso` e poi `vLinker connesso`.
-5. Ripeti dopo qualche ora. Se serve il pulsante dell'adattatore o cambia il suo indirizzo, si vedrà dai tentativi falliti.
+2. Apri VDrive e completa la configurazione.
+3. Con il motore acceso, apri **Altro → Impostazioni → Prova connessione** e premi **Prova subito**.
+4. Con l'app in background, spegni e riaccendi l'auto: nel log devono comparire la connessione e l'inizio del viaggio.
+5. Ripeti dopo qualche ora, per capire se il vLinker richiede il pulsante o cambia indirizzo.
 
-Il log contiene posizioni GPS: controllalo prima di condividerlo.
+Il log può contenere dati tecnici dell'auto: controllalo prima di condividerlo.
