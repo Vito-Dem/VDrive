@@ -8,7 +8,7 @@ I percorsi GPS rivelano abitudini e luoghi privati. Il sistema raccoglie solo da
 
 | Area | Protezione |
 |---|---|
-| OBD | Whitelist in sola lettura. I comandi non previsti non possono partire. |
+| OBD | Whitelist: lettura dei dati, degli errori e dell'identificazione delle centraline. La cancellazione degli errori (UDS 14, KWP 14 e sessione estesa) passa solo con un permesso valido un minuto per la centralina indirizzata, creato dopo la doppia conferma; l'app controlla prima che il motore sia spento. Scrittura di configurazioni, routine, accesso protetto, reset e programmazione (2E, 2F, 31, 27, 11, 28, 85, 34–37, 3D) restano sempre bloccati. Ogni tentativo di cancellazione è registrato. |
 | Accesso | Nessuna registrazione pubblica. Abbinamento con codice monouso. |
 | Sessioni | Access token da 15 minuti e refresh token a rotazione, salvati sul server solo come hash. |
 | Token rubati | Un token vecchio o sostituito blocca il dispositivo. Se una risposta si perde, il telefono può ritentare. |
@@ -23,6 +23,9 @@ I percorsi GPS rivelano abitudini e luoghi privati. Il sistema raccoglie solo da
 | Codice | Bandit, pip-audit, Gitleaks, Trivy e Dependabot. |
 
 ## Limiti noti
+
+- La diagnosi raggiunge solo il CAN principale (pin 6 e 14). Le centraline sul CAN lento della Giulietta (pin 1 e 9) richiedono comandi del vLinker MS non ancora documentati.
+- I nomi delle centraline sono indicativi: solo l'indirizzo del motore (0x10) è documentato.
 
 - Il database del telefono non ha una cifratura aggiuntiva: si affida alla protezione di Android e al blocco schermo.
 - Il limite di tentativi è in memoria e si azzera al riavvio dell'API.

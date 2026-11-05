@@ -7,9 +7,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.deps import CurrentDevice, Session
-from app.models import AuditLog, DtcEvent, FuelLog, Sample, Trip, TripStats
+from app.models import AuditLog, ClearEvent, DiagnosticScan, DtcEvent, FuelLog, Sample, Trip, TripStats
 from app.schemas import (
+    ClearEventOut,
     DeleteDataRequest,
+    DiagnosticScanOut,
     DtcEventIn,
     DtcEventOut,
     FuelLogIn,
@@ -123,6 +125,8 @@ async def export_data(device: CurrentDevice, session: Session) -> dict[str, Any]
     samples = (await session.execute(select(Sample).order_by(Sample.trip_id, Sample.seq))).scalars().all()
     dtc = (await session.execute(select(DtcEvent).order_by(DtcEvent.observed_at))).scalars().all()
     fuel = (await session.execute(select(FuelLog).order_by(FuelLog.filled_at))).scalars().all()
+    scans = (await session.execute(select(DiagnosticScan).order_by(DiagnosticScan.started_at))).scalars().all()
+    clears = (await session.execute(select(ClearEvent).order_by(ClearEvent.at))).scalars().all()
     session.add(AuditLog(action="data_exported", device_id=device.id))
     await session.commit()
     return {
@@ -138,12 +142,14 @@ async def export_data(device: CurrentDevice, session: Session) -> dict[str, Any]
         "samples": [{name: getattr(sample, name) for name in columns} for sample in samples],
         "dtc_events": [DtcEventOut.model_validate(row) for row in dtc],
         "fuel_logs": [FuelLogOut.model_validate(row) for row in fuel],
+        "diagnostic_scans": [DiagnosticScanOut.model_validate(row) for row in scans],
+        "clear_events": [ClearEventOut.model_validate(row) for row in clears],
     }
 
 
 @router.delete("/data", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_all_data(body: DeleteDataRequest, device: CurrentDevice, session: Session) -> None:
-    for model in (DtcEvent, FuelLog, Trip):
+    for model in (DtcEvent, FuelLog, Trip, DiagnosticScan, ClearEvent):
         await session.execute(delete(model))
     session.add(AuditLog(action="data_deleted", device_id=device.id))
     await session.commit()

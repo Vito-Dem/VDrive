@@ -261,6 +261,10 @@ tr.clickable:hover td, tr.clickable:focus td { background: var(--surface-high); 
 .fault-list a:hover { text-decoration: underline; }
 
 .ok-state { color: var(--good); font-weight: 600; padding: 8px 0; }
+.ok-state.wide-row { grid-column: 1 / -1; }
+.ok-inline { color: var(--good); font-weight: 600; white-space: nowrap; }
+.ecu-faults { margin-top: 16px; }
+.ecu-faults h3 { font-size: 14px; margin: 0 0 4px; }
 .ok-state.large { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--radius); padding: 24px; }
 .empty { color: var(--text-secondary); background: var(--surface); border: 1px dashed var(--outline); border-radius: var(--radius); padding: 28px; text-align: center; }
 .card .empty { background: transparent; padding: 20px; }
