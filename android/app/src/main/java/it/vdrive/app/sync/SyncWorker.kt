@@ -72,6 +72,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             api.uploadFault(fault)
             records.markFaultSynced(fault.id)
         }
+        val diagnostics = database.diagnostics()
+        for (scan in diagnostics.unsyncedScans()) {
+            api.uploadScan(scan)
+            diagnostics.markScanSynced(scan.id)
+        }
+        for (event in diagnostics.unsyncedClears()) {
+            api.uploadClear(event)
+            diagnostics.markClearSynced(event.id)
+        }
         for (entry in records.unsyncedFuel()) {
             if (entry.deleted) {
                 api.deleteFuel(entry.id)

@@ -133,31 +133,6 @@ private fun monthlyDistance(trips: List<TripEntity>): List<Pair<String, Float>> 
 }
 
 @Composable
-fun DiagnosticsScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val faults by remember { VDriveDatabase.get(context).records().observeFaults() }
-        .collectAsStateWithLifecycle(emptyList())
-    ScreenColumn("Diagnosi", onBack = onBack) {
-        SecondaryText("VDrive legge gli errori e non li cancella.")
-        if (faults.isEmpty()) EmptyMessage("Nessun errore", "I codici letti durante i viaggi compariranno qui.")
-        faults.forEach { fault ->
-            VCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(fault.code, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    val (label, color) = when (fault.state) {
-                        "pending" -> "In sospeso" to VDriveColors.Warning
-                        "permanent" -> "Permanente" to VDriveColors.RedText
-                        else -> "Memorizzato" to VDriveColors.RedText
-                    }
-                    StatusDot(label, color)
-                }
-                SecondaryText("${faultDescription(fault.code)} · ${formatDay(fault.observedAt)}")
-            }
-        }
-    }
-}
-
-@Composable
 fun FuelScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
