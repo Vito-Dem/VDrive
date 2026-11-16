@@ -91,6 +91,17 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             api.uploadClear(event)
             diagnostics.markClearSynced(event.id)
         }
+        val explorations = database.explorations()
+        for (exploration in explorations.needingSync()) {
+            api.uploadExploration(exploration)
+            explorations.markSynced(exploration.id)
+            while (true) {
+                val batch = explorations.unsyncedEntries(exploration.id, BATCH_SIZE)
+                if (batch.isEmpty()) break
+                api.uploadExplorationEntries(exploration.id, batch)
+                explorations.saveEntries(batch.map { it.copy(synced = true) })
+            }
+        }
     }
 
     private companion object {

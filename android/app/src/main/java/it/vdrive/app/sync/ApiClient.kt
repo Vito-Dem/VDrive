@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import it.vdrive.app.data.ClearEventEntity
 import it.vdrive.app.data.DiagnosticScanEntity
+import it.vdrive.app.data.ExplorationEntity
+import it.vdrive.app.data.ExplorationEntryEntity
 import it.vdrive.app.data.FaultEntity
 import it.vdrive.app.data.FuelEntity
 import it.vdrive.app.data.SampleEntity
@@ -106,6 +108,33 @@ class ApiClient(context: Context) {
             .put("before", JSONArray(event.beforeJson))
             .put("after", event.afterJson?.let { JSONArray(it) } ?: JSONObject.NULL)
         call("POST", "/v1/diagnostics/clears", body)
+    }
+
+    fun uploadExploration(exploration: ExplorationEntity) {
+        val body = JSONObject()
+            .put("kind", exploration.kind)
+            .put("ecu_address", exploration.ecuAddress ?: JSONObject.NULL)
+            .put("started_at", iso(exploration.startedAt))
+            .put("finished_at", exploration.finishedAt?.let { iso(it) } ?: JSONObject.NULL)
+            .put("next_identifier", exploration.nextIdentifier ?: JSONObject.NULL)
+            .put("voltage_v", exploration.voltageV ?: JSONObject.NULL)
+            .put("message", exploration.message ?: JSONObject.NULL)
+        call("PUT", "/v1/diagnostics/explorations/${exploration.id}", body)
+    }
+
+    fun uploadExplorationEntries(explorationId: String, entries: List<ExplorationEntryEntity>) {
+        val items = JSONArray()
+        entries.forEach {
+            items.put(
+                JSONObject()
+                    .put("ecu_address", it.ecuAddress)
+                    .put("service", it.service)
+                    .put("identifier", it.identifier)
+                    .put("raw", it.raw)
+                    .put("decoded", it.decoded ?: JSONObject.NULL),
+            )
+        }
+        call("POST", "/v1/diagnostics/explorations/$explorationId/entries", JSONObject().put("entries", items))
     }
 
     fun deleteFuel(id: String) {

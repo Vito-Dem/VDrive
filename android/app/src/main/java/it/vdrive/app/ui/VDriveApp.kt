@@ -30,6 +30,7 @@ import androidx.navigation.navArgument
 import it.vdrive.app.AppStore
 import it.vdrive.app.ui.screens.ConnectionTestScreen
 import it.vdrive.app.ui.screens.DiagnosticsScreen
+import it.vdrive.app.ui.screens.ExploreScreen
 import it.vdrive.app.ui.screens.FuelScreen
 import it.vdrive.app.ui.screens.HomeScreen
 import it.vdrive.app.ui.screens.LiveScreen
@@ -112,7 +113,13 @@ fun VDriveApp() {
             composable("trips") { TripsScreen(onOpenTrip = { navController.navigate("trip/$it") }) }
             composable("stats") { StatsScreen() }
             composable("more") { MoreScreen(onNavigate = { navController.navigate(it) }) }
-            composable("diagnostics") { DiagnosticsScreen(onBack = { navController.popBackStack() }) }
+            composable("diagnostics") {
+                DiagnosticsScreen(
+                    onBack = { navController.popBackStack() },
+                    onExplore = { navController.navigate("explore") },
+                )
+            }
+            composable("explore") { ExploreScreen(onBack = { navController.popBackStack() }) }
             composable("fuel") { FuelScreen(onBack = { navController.popBackStack() }) }
             composable("settings") {
                 SettingsScreen(

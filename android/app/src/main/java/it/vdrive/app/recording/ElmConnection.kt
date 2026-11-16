@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothSocket
 import android.os.SystemClock
 import it.vdrive.app.ClearPermit
 import it.vdrive.app.DiagCodec
+import it.vdrive.app.ExploreCodec
 import it.vdrive.app.ObdCodec
 import java.io.Closeable
 import java.io.IOException
@@ -19,7 +20,9 @@ class ElmConnection(private val socket: BluetoothSocket) : Closeable {
 
     fun send(command: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS, permit: ClearPermit? = null): String {
         val now = System.currentTimeMillis()
-        require(ObdCodec.isAllowed(command) || DiagCodec.isAllowed(command, permit, target, now)) {
+        val allowed = ObdCodec.isAllowed(command) || ExploreCodec.isAllowed(command) ||
+            DiagCodec.isAllowed(command, permit, target, now)
+        require(allowed) {
             "Comando non consentito: $command"
         }
         while (input.available() > 0) input.read()

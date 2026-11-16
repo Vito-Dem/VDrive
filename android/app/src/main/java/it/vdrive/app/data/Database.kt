@@ -117,6 +117,31 @@ data class ClearEventEntity(
     val synced: Boolean = false,
 )
 
+/** Esplorazione dei dati raggiungibili: rapida (tutte le centraline) o completa (una centralina). */
+@Entity(tableName = "explorations", indices = [Index("startedAt")])
+data class ExplorationEntity(
+    @PrimaryKey val id: String,
+    val kind: String,
+    val ecuAddress: Int?,
+    val startedAt: Long,
+    val finishedAt: Long?,
+    val nextIdentifier: Int?,
+    val voltageV: Double?,
+    val message: String?,
+    val synced: Boolean = false,
+)
+
+@Entity(tableName = "exploration_entries", primaryKeys = ["explorationId", "ecuAddress", "service", "identifier"])
+data class ExplorationEntryEntity(
+    val explorationId: String,
+    val ecuAddress: Int,
+    val service: Int,
+    val identifier: Int,
+    val raw: String,
+    val decoded: String?,
+    val synced: Boolean = false,
+)
+
 @Dao
 interface TripDao {
     @Query("SELECT * FROM trips WHERE endedAt IS NOT NULL ORDER BY startedAt DESC")
@@ -264,25 +289,62 @@ interface DiagnosticsDao {
     fun markClearSynced(id: String)
 }
 
+@Dao
+interface ExplorationDao {
+    @Query("SELECT * FROM explorations ORDER BY startedAt DESC LIMIT 30")
+    fun observeExplorations(): Flow<List<ExplorationEntity>>
+
+    @Query("SELECT * FROM explorations WHERE id = :id")
+    fun find(id: String): ExplorationEntity?
+
+    @Upsert
+    fun save(exploration: ExplorationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertEntries(entries: List<ExplorationEntryEntity>)
+
+    @Query("SELECT * FROM exploration_entries WHERE explorationId = :id ORDER BY ecuAddress, service, identifier")
+    fun entries(id: String): List<ExplorationEntryEntity>
+
+    @Query("SELECT * FROM exploration_entries WHERE explorationId = :id ORDER BY ecuAddress, service, identifier")
+    fun observeEntries(id: String): Flow<List<ExplorationEntryEntity>>
+
+    @Query(
+        "SELECT * FROM explorations WHERE synced = 0 OR id IN " +
+            "(SELECT DISTINCT explorationId FROM exploration_entries WHERE synced = 0) ORDER BY startedAt",
+    )
+    fun needingSync(): List<ExplorationEntity>
+
+    @Query("UPDATE explorations SET synced = 1 WHERE id = :id AND synced = 0")
+    fun markSynced(id: String)
+
+    @Query("SELECT * FROM exploration_entries WHERE explorationId = :id AND synced = 0 LIMIT :limit")
+    fun unsyncedEntries(id: String, limit: Int): List<ExplorationEntryEntity>
+
+    @Upsert
+    fun saveEntries(entries: List<ExplorationEntryEntity>)
+}
+
 @Database(
     entities = [
         TripEntity::class, SampleEntity::class, FaultEntity::class, FuelEntity::class, ZoneEntity::class,
-        DiagnosticScanEntity::class, ClearEventEntity::class,
+        DiagnosticScanEntity::class, ClearEventEntity::class, ExplorationEntity::class, ExplorationEntryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class VDriveDatabase : RoomDatabase() {
     abstract fun trips(): TripDao
     abstract fun records(): RecordsDao
     abstract fun diagnostics(): DiagnosticsDao
+    abstract fun explorations(): ExplorationDao
 
     companion object {
         @Volatile private var instance: VDriveDatabase? = null
 
         fun get(context: Context): VDriveDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, VDriveDatabase::class.java, "vdrive.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
                 .also { instance = it }
         }
@@ -305,5 +367,23 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
                 "`synced` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_clear_events_at` ON `clear_events` (`at`)")
+    }
+}
+
+/** Versione 3: esplorazioni dei dati raggiungibili via OBD. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `explorations` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                "`ecuAddress` INTEGER, `startedAt` INTEGER NOT NULL, `finishedAt` INTEGER, `nextIdentifier` INTEGER, " +
+                "`voltageV` REAL, `message` TEXT, `synced` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_explorations_startedAt` ON `explorations` (`startedAt`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `exploration_entries` (`explorationId` TEXT NOT NULL, " +
+                "`ecuAddress` INTEGER NOT NULL, `service` INTEGER NOT NULL, `identifier` INTEGER NOT NULL, " +
+                "`raw` TEXT NOT NULL, `decoded` TEXT, `synced` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`explorationId`, `ecuAddress`, `service`, `identifier`))",
+        )
     }
 }

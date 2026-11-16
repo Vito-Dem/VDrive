@@ -1,11 +1,14 @@
 package it.vdrive.app.diagnostics
 
 import android.content.Context
+import android.os.SystemClock
 import it.vdrive.app.AppStore
 import it.vdrive.app.ClearPermit
 import it.vdrive.app.DiagCodec
 import it.vdrive.app.DiagProtocol
 import it.vdrive.app.EcuFault
+import it.vdrive.app.ExploreCodec
+import it.vdrive.app.ExploreEntry
 import it.vdrive.app.ObdCodec
 import it.vdrive.app.recording.AdapterLink
 import it.vdrive.app.recording.ElmConnection
@@ -66,11 +69,13 @@ class DiagnosticSession private constructor(
         }
     }
 
-    fun scan(onProgress: (ScanProgress) -> Unit, cancelled: () -> Boolean): ScanReport {
-        val startedAt = System.currentTimeMillis()
-        val voltage = ObdCodec.parseVoltage(connection.send("ATRV"))
+    fun voltage(): Double? = ObdCodec.parseVoltage(connection.send("ATRV"))
+
+    /** Centraline che rispondono al TesterPresent sul CAN principale. */
+    fun discover(onProgress: (ScanProgress) -> Unit, cancelled: () -> Boolean): List<Int> {
         val found = sortedSetOf<Int>()
         connection.send("ATH1")
+        connection.send(DISCOVERY_TIMEOUT)
         connection.send("ATCF18DAF100")
         connection.send("ATCM1FFFFF00")
         for (address in 0x00..0xFF) {
@@ -80,8 +85,16 @@ class DiagnosticSession private constructor(
             connection.send("ATSHDA%02XF1".format(address))
             found += DiagCodec.respondingAddresses(connection.send("3E00", PROBE_TIMEOUT_MS))
         }
+        connection.send("ATAR")
+        connection.send("ATH0")
         log("centraline trovate: ${found.joinToString(" ") { "%02X".format(it) }}")
+        return found.toList()
+    }
 
+    fun scan(onProgress: (ScanProgress) -> Unit, cancelled: () -> Boolean): ScanReport {
+        val startedAt = System.currentTimeMillis()
+        val voltage = voltage()
+        val found = discover(onProgress, cancelled)
         connection.send("ATH0")
         connection.send(READ_TIMEOUT)
         val reports = found.mapIndexed { index, address ->
@@ -132,6 +145,103 @@ class DiagnosticSession private constructor(
     } catch (error: IOException) {
         null
     }
+
+    /* ---------- esplorazione dei dati ---------- */
+
+    /** Una lettura: risposta positiva come voce, negativa o assente come null. */
+    private fun read(ecu: Int, service: Int, id: Int, command: String, timeoutMs: Long = READ_COMMAND_TIMEOUT_MS): ExploreEntry? {
+        val bytes = try {
+            DiagCodec.payload(connection.send(command, timeoutMs))
+        } catch (error: IOException) {
+            null
+        }
+        val data = ExploreCodec.positiveData(bytes, service, id) ?: return null
+        return ExploreEntry(ecu, service, id, ExploreCodec.hex(data), ExploreCodec.decode(service, id, data))
+    }
+
+    /** Identificativi supportati di un servizio OBD, seguendo le bitmap 00, 20, 40... */
+    private fun supported(ecu: Int, service: Int): List<Int> {
+        val result = sortedSetOf<Int>()
+        var base = 0x00
+        while (base <= 0xE0) {
+            val raw = try {
+                connection.send(ExploreCodec.obdRequest(service, base), READ_COMMAND_TIMEOUT_MS)
+            } catch (error: IOException) {
+                break
+            }
+            val ids = ExploreCodec.parseSupport(DiagCodec.payload(raw), service, base)
+            if (ids.isEmpty()) break
+            result += ids.filterNot(ExploreCodec::isSupportPid)
+            if (base + 0x20 !in ids) break
+            base += 0x20
+        }
+        return result.toList()
+    }
+
+    /**
+     * Esplorazione rapida di una centralina: tutti i PID OBD supportati, freeze frame, risultati dei
+     * test di bordo, informazioni veicolo, identificazione UDS e, per le centraline KWP2000, i dati locali.
+     */
+    fun exploreEcu(ecu: Int, onStep: (String) -> Unit, cancelled: () -> Boolean): List<ExploreEntry> {
+        connection.send(READ_TIMEOUT)
+        select(ecu)
+        val entries = mutableListOf<ExploreEntry>()
+        val label = DiagCodec.probableName(ecu) ?: "centralina %02X".format(ecu)
+        for ((service, title) in listOf(0x01 to "dati attuali", 0x02 to "freeze frame", 0x06 to "test di bordo", 0x09 to "informazioni")) {
+            if (cancelled()) throw CancelledException()
+            onStep("$label: $title")
+            supported(ecu, service).forEach { id ->
+                read(ecu, service, id, ExploreCodec.obdRequest(service, id))?.let(entries::add)
+            }
+        }
+        onStep("$label: identificazione")
+        for (did in ExploreCodec.IDENTIFICATION_RANGE) {
+            if (cancelled()) throw CancelledException()
+            read(ecu, 0x22, did, ExploreCodec.didRequest(did))?.let(entries::add)
+        }
+        val udsAnswered = entries.any { it.service == 0x22 }
+        if (!udsAnswered) {
+            onStep("$label: dati KWP2000")
+            for (id in 0x80..0x9F) read(ecu, 0x1A, id, ExploreCodec.kwpRequest(0x1A, id))?.let(entries::add)
+            for (id in 0x00..0xFF) {
+                if (cancelled()) throw CancelledException()
+                read(ecu, 0x21, id, ExploreCodec.kwpRequest(0x21, id))?.let(entries::add)
+            }
+        }
+        log("esplorazione %02X: %d dati".format(ecu, entries.size))
+        return entries
+    }
+
+    /**
+     * Scansione completa degli identificativi UDS di una centralina, da [from] in poi. Salva a blocchi
+     * con [onBlock] e si ferma se la batteria scende sotto [minVoltage]. Restituisce il prossimo da leggere,
+     * oppure null quando ha finito.
+     */
+    fun exploreDids(
+        ecu: Int,
+        from: Int,
+        minVoltage: Double,
+        onBlock: (entries: List<ExploreEntry>, next: Int) -> Unit,
+        cancelled: () -> Boolean,
+    ): Int? {
+        connection.send(FAST_TIMEOUT)
+        select(ecu)
+        var did = from
+        while (did <= ExploreCodec.FULL_SCAN_LAST) {
+            if (cancelled()) return did
+            val battery = voltage()
+            if (battery != null && battery < minVoltage) throw LowBatteryException(battery)
+            val blockEnd = minOf(did + BLOCK_SIZE - 1, ExploreCodec.FULL_SCAN_LAST)
+            val block = (did..blockEnd).mapNotNull { id ->
+                read(ecu, 0x22, id, ExploreCodec.didRequest(id), FAST_COMMAND_TIMEOUT_MS)
+            }
+            did = blockEnd + 1
+            onBlock(block, did)
+        }
+        return null
+    }
+
+    class LowBatteryException(val voltage: Double) : IOException("Batteria a %.1f V".format(voltage))
 
     /** True o false se si capisce con certezza; null se né i giri né la tensione lo dicono. */
     private fun engineRunning(): Boolean? {
@@ -215,8 +325,25 @@ class DiagnosticSession private constructor(
         // Attesa per frame: circa 100 ms nella ricerca, circa 1 s nelle letture.
         private const val DISCOVERY_TIMEOUT = "ATST19"
         private const val READ_TIMEOUT = "ATSTFF"
+        // Scansione completa: le centraline rispondono "non supportato" in pochi millisecondi.
+        private const val FAST_TIMEOUT = "ATST0C"
+        private const val FAST_COMMAND_TIMEOUT_MS = 2_000L
+        private const val BLOCK_SIZE = 256
         // Sessione non adatta o condizioni non corrette: si riprova nella sessione estesa.
         private val SESSION_REFUSALS = setOf(0x22, 0x7E, 0x7F)
+
+        private const val RECORDER_STOP_WAIT_MS = 20_000L
+
+        /** Ferma la registrazione, che tiene occupato il vLinker, e apre la sessione. */
+        fun openStoppingRecorder(context: Context): DiagnosticSession {
+            if (RecordingService.isRunning()) {
+                RecordingService.requestStop()
+                val deadline = SystemClock.elapsedRealtime() + RECORDER_STOP_WAIT_MS
+                while (RecordingService.isRunning() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(250)
+                check(!RecordingService.isRunning()) { "Non riesco a fermare la registrazione: riprova tra poco" }
+            }
+            return open(context)
+        }
 
         /** Apre la sessione: fallisce se la registrazione è attiva o il vLinker non risponde. */
         fun open(context: Context): DiagnosticSession {
