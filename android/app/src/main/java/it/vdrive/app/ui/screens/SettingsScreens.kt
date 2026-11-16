@@ -63,6 +63,8 @@ import it.vdrive.app.data.VDriveDatabase
 import it.vdrive.app.data.ZoneEntity
 import it.vdrive.app.recording.RecordingService
 import it.vdrive.app.sync.ApiClient
+import it.vdrive.app.sync.RestoreScheduler
+import it.vdrive.app.sync.RestoreState
 import it.vdrive.app.sync.SyncScheduler
 import it.vdrive.app.sync.TokenVault
 import it.vdrive.app.ui.EmptyMessage
@@ -335,6 +337,7 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val restoreStatus by RestoreState.message.collectAsStateWithLifecycle()
 
     fun work(action: () -> String) {
         busy = true
@@ -388,6 +391,14 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                 OutlinedButton(
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
+                    onClick = { RestoreScheduler.restore(context) },
+                ) {
+                    Text("Ripristina i dati dal server")
+                }
+                restoreStatus?.let { SecondaryText(it) }
+                OutlinedButton(
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         work {
                             ApiClient(context).unpair()
@@ -418,7 +429,13 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                         ApiClient(context).pair(serverUrl, code)
                         code = ""
                         SyncScheduler.syncNow(context)
-                        "Telefono abbinato"
+                        // Telefono nuovo o app reinstallata: i viaggi sul server tornano nell'app.
+                        if (database.trips().count() == 0) {
+                            RestoreScheduler.restore(context)
+                            "Telefono abbinato: ripristino i dati dal server"
+                        } else {
+                            "Telefono abbinato"
+                        }
                     }
                 }
             }

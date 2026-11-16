@@ -140,3 +140,16 @@ async def test_export_and_delete(client: httpx.AsyncClient, auth: dict[str, str]
     assert wrong.status_code == 422
     assert deleted.status_code == 204
     assert (await client.get("/v1/export", headers=auth)).json()["samples"] == []
+
+
+async def test_raw_samples_restore_everything_in_pages(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    trip_id = await create_trip(client, auth)
+    sent = [sample(index, voltage_v=14.1) for index in range(5)]
+    await client.post(f"/v1/trips/{trip_id}/samples/batch", headers=auth, json={"samples": sent})
+
+    first = (await client.get(f"/v1/trips/{trip_id}/samples/raw", headers=auth, params={"limit": 3})).json()
+    rest = (await client.get(f"/v1/trips/{trip_id}/samples/raw", headers=auth, params={"after": 2})).json()
+    assert [item["seq"] for item in first + rest] == [0, 1, 2, 3, 4]
+    assert first[0]["lat"] == sent[0]["lat"] and first[0]["voltage_v"] == 14.1 and first[0]["fuel_lph"] == 6
+    missing = await client.get(f"/v1/trips/{uuid.uuid4()}/samples/raw", headers=auth)
+    assert missing.status_code == 404

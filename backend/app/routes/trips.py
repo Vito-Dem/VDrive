@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.deps import CurrentDevice, Session
 from app.models import Sample, Trip, TripStats, utc_now
-from app.schemas import BatchResult, SampleBatch, StatsOut, TripCreate, TripFinish, TripOut, TripSamplePoint
+from app.schemas import BatchResult, SampleBatch, SampleIn, StatsOut, TripCreate, TripFinish, TripOut, TripSamplePoint
 from app.stats import compute_trip_stats
 
 router = APIRouter(prefix="/v1/trips", tags=["trips"])
@@ -93,6 +93,25 @@ async def list_trips(
 async def get_trip(trip_id: uuid.UUID, device: CurrentDevice, session: Session) -> TripOut:
     trip = await _get_trip(session, trip_id)
     return _trip_out(trip, await session.get(TripStats, trip_id))
+
+
+@router.get("/{trip_id}/samples/raw", response_model=list[SampleIn])
+async def get_raw_samples(
+    trip_id: uuid.UUID,
+    device: CurrentDevice,
+    session: Session,
+    after: Annotated[int, Query(ge=-1)] = -1,
+    limit: Annotated[int, Query(ge=1, le=2_000)] = 2_000,
+) -> list[SampleIn]:
+    """Campioni completi, a pagine per numero progressivo: servono all'app per ripristinare i viaggi."""
+    await _get_trip(session, trip_id)
+    rows = (
+        await session.execute(
+            select(Sample).where(Sample.trip_id == trip_id, Sample.seq > after).order_by(Sample.seq).limit(limit)
+        )
+    ).scalars()
+    fields = SampleIn.model_fields.keys()
+    return [SampleIn.model_validate({name: getattr(row, name) for name in fields}) for row in rows]
 
 
 @router.get("/{trip_id}/samples", response_model=list[TripSamplePoint])

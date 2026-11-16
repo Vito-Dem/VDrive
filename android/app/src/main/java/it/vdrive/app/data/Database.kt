@@ -180,6 +180,22 @@ interface TripDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insertSample(sample: SampleEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertTripIfMissing(trip: TripEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertSamples(samples: List<SampleEntity>)
+
+    /** Viaggio e campioni insieme: un ripristino interrotto non lascia viaggi a metà. */
+    @Transaction
+    fun restoreTrip(trip: TripEntity, samples: List<SampleEntity>) {
+        insertTripIfMissing(trip)
+        insertSamples(samples)
+    }
+
+    @Query("SELECT COUNT(*) FROM trips")
+    fun count(): Int
+
     @Query("SELECT * FROM samples WHERE tripId = :tripId ORDER BY seq")
     fun samples(tripId: String): List<SampleEntity>
 
@@ -221,6 +237,9 @@ interface RecordsDao {
 
     @Upsert
     fun saveFuel(entry: FuelEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertFuelIfMissing(entry: FuelEntity)
 
     @Query("UPDATE fuel SET deleted = 1, synced = 0 WHERE id = :id")
     fun markFuelDeleted(id: String)
