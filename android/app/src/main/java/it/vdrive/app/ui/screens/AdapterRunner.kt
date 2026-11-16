@@ -1,10 +1,13 @@
 package it.vdrive.app.ui.screens
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import it.vdrive.app.AppStore
@@ -65,6 +69,33 @@ fun rememberAdapterRunner(): AdapterRunner {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     return remember { AdapterRunner(context, scope) }
+}
+
+/**
+ * Scelta di includere il CAN lento (airbag e altre centraline di carrozzeria). Sperimentale:
+ * a differenza della prova di ascolto, qui l'app trasmette richieste diagnostiche su quel bus.
+ */
+@Composable
+fun BodyCanSwitch() {
+    val context = LocalContext.current
+    var checked by remember { mutableStateOf(AppStore.includeBodyCan(context)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Includi il CAN lento (sperimentale)", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Airbag e altre centraline di carrozzeria, pin 1 e 9. L'app vi invia richieste diagnostiche.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VDriveColors.TextSecondary,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = {
+                checked = it
+                AppStore.setIncludeBodyCan(context, it)
+            },
+        )
+    }
 }
 
 /** Testo, barra e pulsante Interrompi mentre il lavoro è in corso; niente quando è fermo. */

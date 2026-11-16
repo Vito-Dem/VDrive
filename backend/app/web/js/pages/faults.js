@@ -33,7 +33,7 @@ function scanCard(scan) {
   const faultsTotal = scan.ecus.reduce((sum, ecu) => sum + ecu.faults.length, 0);
   const rows = scan.ecus.map((ecu) => ({
     cells: [
-      h('strong', {}, ecu.name),
+      h('strong', {}, ecu.name, ecu.bus === 'body' ? h('span', { class: 'muted' }, ' · CAN lento') : null),
       h('span', { class: 'code' }, hex(ecu.address)),
       ecu.protocol ?? '—',
       ecu.part_number ?? '—',

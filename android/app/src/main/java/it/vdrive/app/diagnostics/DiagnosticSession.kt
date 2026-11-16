@@ -3,6 +3,7 @@ package it.vdrive.app.diagnostics
 import android.content.Context
 import android.os.SystemClock
 import it.vdrive.app.AppStore
+import it.vdrive.app.CanBus
 import it.vdrive.app.ClearPermit
 import it.vdrive.app.DiagCodec
 import it.vdrive.app.DiagProtocol
@@ -25,6 +26,7 @@ data class EcuReport(
     val software: String? = null,
     val faults: List<EcuFault> = emptyList(),
     val error: String? = null,
+    val bus: CanBus = CanBus.MAIN,
 ) {
     val name: String get() = DiagCodec.probableName(address) ?: "Centralina %02X".format(address)
 }
@@ -48,7 +50,7 @@ data class ClearResult(
 )
 
 sealed interface ScanProgress {
-    data class Searching(val address: Int, val found: Int) : ScanProgress
+    data class Searching(val address: Int, val found: Int, val bus: CanBus = CanBus.MAIN) : ScanProgress
     data class Reading(val address: Int, val index: Int, val total: Int) : ScanProgress
 }
 
@@ -63,17 +65,42 @@ class DiagnosticSession private constructor(
 
     private fun log(message: String) = AppStore.log(context, "Diagnosi: $message")
 
-    private fun prepare() {
+    /** Configurazione attiva dell'adattatore: un bus FCA oppure l'OBD di legge a protocollo automatico. */
+    private var mode: Any? = null
+    private val obdMode = "OBD"
+
+    private fun reset() {
         connection.send("ATZ", RESET_TIMEOUT_MS)
-        listOf("ATE0", "ATL0", "ATS0", "ATH1", "ATSP7", "ATCAF1", "ATCP18", DISCOVERY_TIMEOUT).forEach {
-            connection.send(it)
-        }
+        listOf("ATE0", "ATL0", "ATS0", "ATH0").forEach { connection.send(it) }
     }
+
+    /** Passa a un bus ripartendo da zero: nessuna impostazione dell'altro bus resta attiva. */
+    private fun use(bus: CanBus) {
+        if (mode == bus) return
+        reset()
+        bus.setup.forEach { connection.send(it) }
+        connection.send(DISCOVERY_TIMEOUT)
+        mode = bus
+    }
+
+    /**
+     * OBD di legge, come la registrazione dei viaggi: protocollo automatico e intestazioni standard.
+     * Il motore della Giulietta non risponde ai servizi OBD sull'indirizzo diagnostico a 29 bit.
+     */
+    private fun useObd() {
+        if (mode == obdMode) return
+        reset()
+        connection.send("ATSP0")
+        mode = obdMode
+    }
+
+    private fun prepare() = use(CanBus.MAIN)
 
     fun voltage(): Double? = ObdCodec.parseVoltage(connection.send("ATRV"))
 
-    /** Centraline che rispondono al TesterPresent sul CAN principale. */
-    fun discover(onProgress: (ScanProgress) -> Unit, cancelled: () -> Boolean): List<Int> {
+    /** Centraline che rispondono al TesterPresent sul bus indicato. */
+    fun discover(onProgress: (ScanProgress) -> Unit, cancelled: () -> Boolean, bus: CanBus = CanBus.MAIN): List<Int> {
+        use(bus)
         val found = sortedSetOf<Int>()
         connection.send("ATH1")
         connection.send(DISCOVERY_TIMEOUT)
@@ -82,29 +109,43 @@ class DiagnosticSession private constructor(
         for (address in 0x00..0xFF) {
             if (cancelled()) throw CancelledException()
             if (address == DiagCodec.TESTER) continue
-            onProgress(ScanProgress.Searching(address, found.size))
+            onProgress(ScanProgress.Searching(address, found.size, bus))
             connection.send("ATSHDA%02XF1".format(address))
             found += DiagCodec.respondingAddresses(connection.send("3E00", PROBE_TIMEOUT_MS))
         }
         connection.send("ATAR")
         connection.send("ATH0")
-        log("centraline trovate: ${found.joinToString(" ") { "%02X".format(it) }}")
+        log("${bus.label}, centraline trovate: ${found.joinToString(" ") { "%02X".format(it) }}")
         return found.toList()
     }
 
-    fun scan(onProgress: (ScanProgress) -> Unit, cancelled: () -> Boolean): ScanReport {
+    fun scan(onProgress: (ScanProgress) -> Unit, cancelled: () -> Boolean, includeBody: Boolean = false): ScanReport {
         val startedAt = System.currentTimeMillis()
         val voltage = voltage()
-        val found = discover(onProgress, cancelled)
+        val reports = readBus(CanBus.MAIN, emptySet(), onProgress, cancelled).toMutableList()
+        if (includeBody) {
+            // Il body computer risponde su entrambi i bus: sul CAN lento si leggono solo le altre centraline.
+            reports += readBus(CanBus.BODY, reports.map { it.address }.toSet(), onProgress, cancelled)
+        }
+        return ScanReport(UUID.randomUUID().toString(), startedAt, System.currentTimeMillis(), voltage, reports)
+    }
+
+    private fun readBus(
+        bus: CanBus,
+        skip: Set<Int>,
+        onProgress: (ScanProgress) -> Unit,
+        cancelled: () -> Boolean,
+    ): List<EcuReport> {
+        val found = discover(onProgress, cancelled, bus) - skip
         connection.send("ATH0")
         connection.send(READ_TIMEOUT)
         val reports = found.mapIndexed { index, address ->
             if (cancelled()) throw CancelledException()
             onProgress(ScanProgress.Reading(address, index + 1, found.size))
-            readEcu(address)
+            readEcu(address, bus)
         }
         connection.send("ATAR")
-        return ScanReport(UUID.randomUUID().toString(), startedAt, System.currentTimeMillis(), voltage, reports)
+        return reports
     }
 
     private fun select(address: Int) {
@@ -123,14 +164,14 @@ class DiagnosticSession private constructor(
         return null
     }
 
-    private fun readEcu(address: Int): EcuReport {
+    private fun readEcu(address: Int, bus: CanBus): EcuReport {
         select(address)
         // Una centralina lenta o muta non deve fermare la lettura delle altre.
         val result = try {
             readFaults()
         } catch (error: IOException) {
             null
-        } ?: return EcuReport(address, protocol = null, error = "La centralina risponde ma non fornisce gli errori")
+        } ?: return EcuReport(address, protocol = null, error = "La centralina risponde ma non fornisce gli errori", bus = bus)
         val (protocol, faults) = result
         val identity = if (protocol == DiagProtocol.UDS) {
             readIdentifier(0xF187) to readIdentifier(0xF195)
@@ -138,7 +179,7 @@ class DiagnosticSession private constructor(
             null to null
         }
         log("%02X %s: %d errori".format(address, protocol, faults.size))
-        return EcuReport(address, protocol, identity.first, identity.second, faults)
+        return EcuReport(address, protocol, identity.first, identity.second, faults, bus = bus)
     }
 
     private fun readIdentifier(identifier: Int): String? = try {
@@ -183,19 +224,42 @@ class DiagnosticSession private constructor(
      * Esplorazione rapida di una centralina: tutti i PID OBD supportati, freeze frame, risultati dei
      * test di bordo, informazioni veicolo, identificazione UDS e, per le centraline KWP2000, i dati locali.
      */
-    fun exploreEcu(ecu: Int, onStep: (String) -> Unit, cancelled: () -> Boolean): List<ExploreEntry> {
+    /**
+     * Servizi OBD di legge del motore (dati attuali, freeze frame, test di bordo, informazioni veicolo),
+     * con il protocollo che l'auto usa davvero: lo stesso rilevamento automatico della registrazione.
+     */
+    fun exploreObd(onStep: (String) -> Unit, cancelled: () -> Boolean): List<ExploreEntry> {
+        useObd()
+        onStep("Motore: rilevo il protocollo OBD")
+        connection.send("0100", OBD_SEARCH_TIMEOUT_MS)
+        val protocol = ObdCodec.cleanLines(connection.send("ATDPN")).firstOrNull().orEmpty().removePrefix("A")
+        log("esplorazione OBD: protocollo $protocol")
+        // Solo le risposte del motore: 7E8 sul CAN a 11 bit, 18DAF110 su quello a 29 bit.
+        when (protocol) {
+            "6", "8" -> connection.send("ATCRA7E8")
+            "7", "9" -> connection.send("ATCRA18DAF110")
+        }
+        connection.send(READ_TIMEOUT)
+        val entries = mutableListOf<ExploreEntry>()
+        for ((service, title) in listOf(0x01 to "dati attuali", 0x02 to "freeze frame", 0x06 to "test di bordo", 0x09 to "informazioni")) {
+            if (cancelled()) throw CancelledException()
+            onStep("Motore: $title")
+            supported(ENGINE, service).forEach { id ->
+                read(ENGINE, service, id, ExploreCodec.obdRequest(service, id))?.let(entries::add)
+            }
+        }
+        log("esplorazione OBD: %d dati".format(entries.size))
+        return entries
+    }
+
+    fun exploreEcu(ecu: Int, onStep: (String) -> Unit, cancelled: () -> Boolean, bus: CanBus = CanBus.MAIN): List<ExploreEntry> {
+        use(bus)
         // Circa 200 ms per frame: una centralina che non risponde a una richiesta costa poco.
         connection.send(PROBE_READ_TIMEOUT)
         select(ecu)
         val entries = mutableListOf<ExploreEntry>()
-        val label = DiagCodec.probableName(ecu) ?: "centralina %02X".format(ecu)
-        for ((service, title) in listOf(0x01 to "dati attuali", 0x02 to "freeze frame", 0x06 to "test di bordo", 0x09 to "informazioni")) {
-            if (cancelled()) throw CancelledException()
-            onStep("$label: $title")
-            supported(ecu, service).forEach { id ->
-                read(ecu, service, id, ExploreCodec.obdRequest(service, id))?.let(entries::add)
-            }
-        }
+        val label = (DiagCodec.probableName(ecu) ?: "centralina %02X".format(ecu)) +
+            if (bus == CanBus.BODY) " (CAN lento)" else ""
         onStep("$label: identificazione")
         for (did in ExploreCodec.IDENTIFICATION_RANGE) {
             if (cancelled()) throw CancelledException()
@@ -226,6 +290,7 @@ class DiagnosticSession private constructor(
         onBlock: (entries: List<ExploreEntry>, next: Int) -> Unit,
         cancelled: () -> Boolean,
     ): Int? {
+        use(CanBus.MAIN)
         connection.send(FAST_TIMEOUT)
         select(ecu)
         var did = from
@@ -250,8 +315,8 @@ class DiagnosticSession private constructor(
      * sulla Giulietta la ricarica intelligente tiene la batteria a 12,2–12,8 V anche a motore acceso.
      */
     private fun engineRunning(): Boolean? {
-        select(ENGINE)
-        return ObdCodec.parseRpm(connection.send("010C", READ_COMMAND_TIMEOUT_MS))?.let { it > 0 }
+        useObd()
+        return ObdCodec.parseRpm(connection.send("010C", OBD_SEARCH_TIMEOUT_MS))?.let { it > 0 }
     }
 
     /**
@@ -275,6 +340,9 @@ class DiagnosticSession private constructor(
             false -> Unit
         }
 
+        use(ecu.bus)
+        connection.send("ATH0")
+        connection.send(READ_TIMEOUT)
         select(ecu.address)
         val (protocol, before) = readFaults()
             ?: return result(false, "La centralina non risponde più", ecu.faults, null)
@@ -379,6 +447,7 @@ class DiagnosticSession private constructor(
             // Sempre: l'interruttore torna spento e l'adattatore riparte dalle impostazioni normali.
             runCatching { ask("VTSWGP FCAN0") }
             runCatching { ask("ATZ") }
+            mode = null
         }
     }
 
@@ -402,6 +471,8 @@ class DiagnosticSession private constructor(
         private const val BLOCK_SIZE = 256
         private const val PROBE_COMMAND_TIMEOUT_MS = 2_000L
         private const val LISTEN_MS = 3_000L
+        // Il primo comando OBD con protocollo automatico prova i protocolli uno dopo l'altro.
+        private const val OBD_SEARCH_TIMEOUT_MS = 15_000L
         // Sessione non adatta o condizioni non corrette: si riprova nella sessione estesa.
         private val SESSION_REFUSALS = setOf(0x22, 0x7E, 0x7F)
 

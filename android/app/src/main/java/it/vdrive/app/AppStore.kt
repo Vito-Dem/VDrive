@@ -11,6 +11,7 @@ object AppStore {
     private const val KEY_ADAPTER_ADDRESS = "adapter_address"
     private const val KEY_ADAPTER_NAME = "adapter_name"
     private const val KEY_CAR_NAME = "car_name"
+    private const val KEY_BODY_CAN = "include_body_can"
     private const val KEY_LAST_SYNC = "last_sync"
     private const val KEY_SYNC_ERROR = "sync_error"
     private const val LOG_FILE = "connection-log.txt"
@@ -36,6 +37,13 @@ object AppStore {
     }
 
     fun carName(context: Context): String? = prefs(context).getString(KEY_CAR_NAME, null)
+
+    /** Diagnosi ed esplorazione anche sul CAN lento: spento finché non lo si sceglie. */
+    fun includeBodyCan(context: Context): Boolean = prefs(context).getBoolean(KEY_BODY_CAN, false)
+
+    fun setIncludeBodyCan(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_BODY_CAN, value).apply()
+    }
 
     fun setLastSync(context: Context, timeMs: Long?, error: String?) {
         prefs(context).edit().apply {

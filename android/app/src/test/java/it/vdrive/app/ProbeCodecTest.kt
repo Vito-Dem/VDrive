@@ -16,6 +16,18 @@ class ProbeCodecTest {
     }
 
     @Test
+    fun busSetupCommandsPassTheCommandPolicy() {
+        val allowed = { command: String ->
+            ObdCodec.isAllowed(command) || ExploreCodec.isAllowed(command) || ProbeCodec.isAllowed(command) ||
+                DiagCodec.isAllowed(command, null, null, 0)
+        }
+        CanBus.entries.flatMap { it.setup }.forEach { assertTrue(it, allowed(it)) }
+        // L'OBD di legge del motore: protocollo automatico, versione e filtro della risposta a 11 bit.
+        listOf("ATSP0", "ATDPN", "ATCRA7E8", "ATCRA18DAF110").forEach { assertTrue(it, allowed(it)) }
+        assertFalse(allowed("ATCRA7DF"))
+    }
+
+    @Test
     fun keepsTheMainBusOutOfTheListening() {
         assertEquals(listOf(52, 54, 72), ProbeCodec.listenPresets(listOf(31, 33, 34, 52, 54, 72)))
     }
