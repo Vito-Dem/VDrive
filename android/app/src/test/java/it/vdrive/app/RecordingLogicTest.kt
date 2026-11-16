@@ -60,6 +60,16 @@ class RecordingLogicTest {
     }
 
     @Test
+    fun engineOffBurnsNoFuelEvenWithABogusMaf() {
+        val running = point(0, maf = 20.0)
+        val stopped = { seconds: Long -> TripPoint(seconds * 1000, 0.0, null, 0.0, 178.9, null) }
+        val withStop = TripCalculator.summarize(listOf(running, stopped(10), stopped(20)))
+        val withoutStop = TripCalculator.summarize(listOf(running, stopped(10)))
+        assertEquals(withoutStop.fuelLiters!!, withStop.fuelLiters!!, 1e-9)
+        assertTrue(withStop.fuelEstimated)
+    }
+
+    @Test
     fun realConsumptionIgnoresFirstFill() {
         val fills = listOf(FuelFill(1000, 50.0, true), FuelFill(1400, 10.0, false), FuelFill(2000, 40.0, true))
         assertEquals(5.0, TripCalculator.realLitersPer100Km(fills)!!, 1e-9)
