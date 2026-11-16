@@ -8,7 +8,7 @@ I percorsi GPS rivelano abitudini e luoghi privati. Il sistema raccoglie solo da
 
 | Area | Protezione |
 |---|---|
-| OBD | Whitelist: lettura dei dati, degli errori e dell'identificazione delle centraline. La cancellazione degli errori (UDS 14, KWP 14 e sessione estesa) passa solo con un permesso valido un minuto per la centralina indirizzata, creato dopo la doppia conferma; l'app controlla prima che il motore sia spento. Scrittura di configurazioni, routine, accesso protetto, reset e programmazione (2E, 2F, 31, 27, 11, 28, 85, 34–37, 3D) restano sempre bloccati. Ogni tentativo di cancellazione è registrato. |
+| OBD | Whitelist: lettura dei dati, degli errori e dell'identificazione delle centraline. L'esplorazione usa solo servizi di lettura (OBD 01, 02, 06, 09; UDS 22; KWP2000 21 e 1A) e la scansione completa si ferma sotto 12,1 V per non scaricare la batteria. La cancellazione degli errori (UDS 14, KWP 14 e sessione estesa) passa solo con un permesso valido un minuto per la centralina indirizzata, creato dopo la doppia conferma; l'app controlla prima che il motore sia spento. Scrittura di configurazioni, routine, accesso protetto, reset e programmazione (2E, 2F, 31, 27, 11, 28, 85, 34–37, 3D) restano sempre bloccati. Ogni tentativo di cancellazione è registrato. |
 | Accesso | Nessuna registrazione pubblica. Abbinamento con codice monouso. |
 | Sessioni | Access token da 15 minuti e refresh token a rotazione, salvati sul server solo come hash. |
 | Token rubati | Un token vecchio o sostituito blocca il dispositivo. Se una risposta si perde, il telefono può ritentare. |

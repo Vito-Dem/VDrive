@@ -1,6 +1,7 @@
 import { AuthError, api } from './api.js';
 import { hideTooltip } from './charts.js';
 import { clear, h } from './dom.js';
+import { dataPage } from './pages/data.js';
 import { faultsPage } from './pages/faults.js';
 import { fuelPage } from './pages/fuel.js';
 import { overviewPage } from './pages/overview.js';
@@ -13,6 +14,7 @@ const NAV = [
   { path: '/', label: 'Panoramica' },
   { path: '/viaggi', label: 'Viaggi' },
   { path: '/errori', label: 'Errori' },
+  { path: '/dati', label: 'Dati OBD' },
   { path: '/rifornimenti', label: 'Rifornimenti' },
 ];
 
@@ -28,6 +30,7 @@ function resolve(path, params) {
     '/': { title: 'Panoramica', load: () => overviewPage(params) },
     '/viaggi': { title: 'Viaggi', load: tripsPage },
     '/errori': { title: 'Errori', load: faultsPage },
+    '/dati': { title: 'Dati OBD', load: () => dataPage(params) },
     '/rifornimenti': { title: 'Rifornimenti', load: fuelPage },
   };
   return { section: path, ...(routes[path] ?? routes['/']) };

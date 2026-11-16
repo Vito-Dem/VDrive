@@ -1,6 +1,5 @@
 package it.vdrive.app.ui.screens
 
-import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +34,6 @@ import it.vdrive.app.diagnostics.DiagnosticSession
 import it.vdrive.app.diagnostics.DiagnosticsStore
 import it.vdrive.app.diagnostics.EcuReport
 import it.vdrive.app.diagnostics.ScanProgress
-import it.vdrive.app.recording.RecordingService
 import it.vdrive.app.ui.EmptyMessage
 import it.vdrive.app.ui.ScreenColumn
 import it.vdrive.app.ui.StatusDot
@@ -50,7 +48,6 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PERMIT_VALIDITY_MS = 60_000L
-private const val RECORDER_STOP_WAIT_MS = 20_000L
 private const val AIRBAG = 0x58
 
 private fun progressText(progress: ScanProgress) = when (progress) {
@@ -71,17 +68,8 @@ private fun errorText(error: Exception): String = when (error) {
     else -> "Errore inatteso: ${error.javaClass.simpleName}"
 }
 
-/** Ferma la registrazione, che tiene occupato l'adattatore, e aspetta che lo liberi. */
-private fun stopRecorder(): Boolean {
-    if (!RecordingService.isRunning()) return true
-    RecordingService.requestStop()
-    val deadline = SystemClock.elapsedRealtime() + RECORDER_STOP_WAIT_MS
-    while (RecordingService.isRunning() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(250)
-    return !RecordingService.isRunning()
-}
-
 @Composable
-fun DiagnosticsScreen(onBack: () -> Unit) {
+fun DiagnosticsScreen(onBack: () -> Unit, onExplore: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val database = remember { VDriveDatabase.get(context) }
@@ -104,10 +92,8 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         fraction = null
         scope.launch(Dispatchers.IO) {
             try {
-                busy = "Libero il vLinker dalla registrazione…"
-                check(stopRecorder()) { "Non riesco a fermare la registrazione: riprova tra poco" }
                 busy = "Collegamento al vLinker…"
-                DiagnosticSession.open(context).use(work)
+                DiagnosticSession.openStoppingRecorder(context).use(work)
             } catch (failure: Exception) {
                 error = errorText(failure)
                 AppStore.log(context, "Diagnosi non riuscita: ${failure.javaClass.simpleName}")
@@ -170,6 +156,10 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             latest?.let {
                 SecondaryText("Ultima scansione: ${formatDay(it.startedAt)} alle ${formatTime(it.startedAt)} · ${ecus.size} centraline")
             }
+        }
+
+        OutlinedButton(onClick = onExplore, enabled = busy == null, modifier = Modifier.fillMaxWidth()) {
+            Text("Esplora tutti i dati raggiungibili")
         }
 
         lastClear?.let { result -> ClearOutcome(result) }
