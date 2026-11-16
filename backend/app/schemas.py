@@ -234,5 +234,37 @@ class ClearEventOut(ClearEventIn):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
 
+class ExplorationIn(ApiModel):
+    kind: Literal["rapida", "completa"]
+    ecu_address: int | None = Field(default=None, ge=0, le=255)
+    started_at: AwareDatetime
+    finished_at: AwareDatetime | None = None
+    next_identifier: int | None = Field(default=None, ge=0, le=0x10000)
+    voltage_v: float | None = Field(default=None, ge=0, le=36)
+    message: str | None = Field(default=None, max_length=200)
+
+
+class ExplorationOut(ExplorationIn):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    id: uuid.UUID
+    entries: int = 0
+
+
+class ExplorationEntryIn(ApiModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    ecu_address: int = Field(ge=0, le=255)
+    # Solo servizi di lettura: OBD 01, 02, 06, 09, KWP2000 1A e 21, UDS 22.
+    service: Literal[0x01, 0x02, 0x06, 0x09, 0x1A, 0x21, 0x22]
+    identifier: int = Field(ge=0, le=0xFFFF)
+    raw: str = Field(max_length=1024, pattern=r"^(?:[0-9A-F]{2})*$")
+    decoded: str | None = Field(default=None, max_length=300)
+
+
+class ExplorationEntryBatch(ApiModel):
+    entries: list[ExplorationEntryIn] = Field(min_length=1, max_length=1000)
+
+
 class DeleteDataRequest(ApiModel):
     confirm: Literal["CANCELLA TUTTO"]

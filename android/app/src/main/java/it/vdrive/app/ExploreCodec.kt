@@ -59,7 +59,8 @@ object ExploreCodec {
         }
     }
 
-    fun hex(bytes: List<Int>): String = bytes.joinToString("") { "%02X".format(it) }
+    /** Esadecimale del valore, al massimo [MAX_VALUE_BYTES] byte: così un invio al server resta piccolo. */
+    fun hex(bytes: List<Int>): String = bytes.take(MAX_VALUE_BYTES).joinToString("") { "%02X".format(it) }
 
     /* ---------- nomi e decodifica ---------- */
 
@@ -205,6 +206,7 @@ object ExploreCodec {
     fun fullScanSeconds(remaining: Int, msPerRequest: Int = 60): Long = remaining.toLong() * msPerRequest / 1000
 
     const val FULL_SCAN_LAST = 0xFFFF
+    const val MAX_VALUE_BYTES = 512
     val IDENTIFICATION_RANGE = 0xF180..0xF1FF
 }
 

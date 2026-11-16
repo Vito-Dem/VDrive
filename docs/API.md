@@ -19,6 +19,9 @@ Base: `https://server/v1`. Tutte le richieste, tranne `/auth/pair`, `/auth/refre
 | GET | `/stats?from=&to=` | Statistiche del periodo |
 | POST/GET | `/diagnostics/scans` | Salva o elenca le scansioni delle centraline fatte dal telefono |
 | POST/GET | `/diagnostics/clears` | Salva o elenca i tentativi di cancellazione degli errori |
+| PUT | `/diagnostics/explorations/{id}` | Crea o aggiorna un'esplorazione dei dati raggiungibili |
+| POST/GET | `/diagnostics/explorations/{id}/entries` | Salva fino a 1.000 dati letti, oppure li elenca (filtro `ecu`) |
+| GET | `/diagnostics/explorations` | Elenca le esplorazioni con il numero di dati |
 | GET | `/stats/series?from=&to=&bucket=&tz=` | Totali per giorno, settimana o mese, nel fuso indicato (predefinito `Europe/Rome`) |
 | GET | `/stats/distribution?from=&to=&tz=` | Tempo per fascia di velocità e di giri, viaggi per giorno e ora |
 | GET | `/trips/{id}/samples?points=` | Serie temporali del viaggio per i grafici, senza coordinate |
