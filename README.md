@@ -4,6 +4,7 @@ App Android personale per statistiche, errori e percorsi della mia auto, con bac
 
 - **App:** registra OBD e GPS sul telefono, mostra dati live, viaggi, mappe OpenStreetMap, statistiche, errori e rifornimenti.
 - **Backend:** FastAPI e PostgreSQL, con HTTPS, backup cifrati e test automatici.
+- **Sito web:** sullo stesso indirizzo del server, in sola lettura: panoramica del periodo, viaggi con mappa e grafici, errori e rifornimenti.
 - **OBD:** sola lettura. VDrive non cancella errori e non modifica la centralina.
 
 Documentazione: [Windows e Cloudflare](docs/WINDOWS-CLOUDFLARE.md), [installazione](docs/INSTALLAZIONE.md), [sicurezza](docs/SICUREZZA.md), [API](docs/API.md), [piano](docs/PIANO.md).
@@ -11,6 +12,10 @@ Documentazione: [Windows e Cloudflare](docs/WINDOWS-CLOUDFLARE.md), [installazio
 ## Installare l'app
 
 GitHub Actions compila l'APK a ogni modifica in `android/`. Apri la build riuscita più recente in **Actions**, scarica **VDrive-apk** da **Artifacts**, estrai lo zip e installa l'APK. Serve Android 13 o superiore.
+
+## Sito web delle statistiche
+
+Apri l'indirizzo del server nel browser, per esempio `https://drive.vdspace.party`. Per entrare serve un codice di abbinamento, lo stesso tipo usato per il telefono: sul PC del server avvia `deploy/Nuovo-Codice.cmd`. La sessione dura 30 giorni; **Esci** la revoca subito.
 
 ## Prima prova in auto
 
