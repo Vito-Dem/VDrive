@@ -17,6 +17,8 @@ Base: `https://server/v1`. Tutte le richieste, tranne `/auth/pair`, `/auth/refre
 | POST/GET | `/fuel-logs` | Salva o elenca i rifornimenti |
 | DELETE | `/fuel-logs/{id}` | Elimina un rifornimento |
 | GET | `/stats?from=&to=` | Statistiche del periodo |
+| POST/GET | `/diagnostics/scans` | Salva o elenca le scansioni delle centraline fatte dal telefono |
+| POST/GET | `/diagnostics/clears` | Salva o elenca i tentativi di cancellazione degli errori |
 | GET | `/stats/series?from=&to=&bucket=&tz=` | Totali per giorno, settimana o mese, nel fuso indicato (predefinito `Europe/Rome`) |
 | GET | `/stats/distribution?from=&to=&tz=` | Tempo per fascia di velocità e di giri, viaggi per giorno e ora |
 | GET | `/trips/{id}/samples?points=` | Serie temporali del viaggio per i grafici, senza coordinate |

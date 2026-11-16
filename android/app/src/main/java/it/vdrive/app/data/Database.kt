@@ -14,6 +14,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "trips", indices = [Index("startedAt")])
@@ -87,6 +89,32 @@ data class ZoneEntity(
     val lat: Double,
     val lon: Double,
     val radiusM: Double,
+)
+
+/** Risultato di una scansione delle centraline: l'elenco è salvato come JSON, come lo riceve il server. */
+@Entity(tableName = "diagnostic_scans", indices = [Index("startedAt")])
+data class DiagnosticScanEntity(
+    @PrimaryKey val id: String,
+    val startedAt: Long,
+    val finishedAt: Long,
+    val voltageV: Double?,
+    val ecusJson: String,
+    val synced: Boolean = false,
+)
+
+/** Ogni tentativo di cancellazione resta registrato, riuscito o no. */
+@Entity(tableName = "clear_events", indices = [Index("at")])
+data class ClearEventEntity(
+    @PrimaryKey val id: String,
+    val at: Long,
+    val ecuAddress: Int,
+    val ecuName: String,
+    val protocol: String?,
+    val success: Boolean,
+    val message: String,
+    val beforeJson: String,
+    val afterJson: String?,
+    val synced: Boolean = false,
 )
 
 @Dao
@@ -206,22 +234,76 @@ interface RecordsDao {
     }
 }
 
+@Dao
+interface DiagnosticsDao {
+    @Query("SELECT * FROM diagnostic_scans ORDER BY startedAt DESC LIMIT 1")
+    fun observeLatestScan(): Flow<DiagnosticScanEntity?>
+
+    @Query("SELECT * FROM diagnostic_scans ORDER BY startedAt DESC LIMIT 20")
+    fun observeScans(): Flow<List<DiagnosticScanEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertScan(scan: DiagnosticScanEntity)
+
+    @Query("SELECT * FROM diagnostic_scans WHERE synced = 0 ORDER BY startedAt")
+    fun unsyncedScans(): List<DiagnosticScanEntity>
+
+    @Query("UPDATE diagnostic_scans SET synced = 1 WHERE id = :id")
+    fun markScanSynced(id: String)
+
+    @Query("SELECT * FROM clear_events ORDER BY at DESC LIMIT 50")
+    fun observeClears(): Flow<List<ClearEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertClear(event: ClearEventEntity)
+
+    @Query("SELECT * FROM clear_events WHERE synced = 0 ORDER BY at")
+    fun unsyncedClears(): List<ClearEventEntity>
+
+    @Query("UPDATE clear_events SET synced = 1 WHERE id = :id")
+    fun markClearSynced(id: String)
+}
+
 @Database(
-    entities = [TripEntity::class, SampleEntity::class, FaultEntity::class, FuelEntity::class, ZoneEntity::class],
-    version = 1,
+    entities = [
+        TripEntity::class, SampleEntity::class, FaultEntity::class, FuelEntity::class, ZoneEntity::class,
+        DiagnosticScanEntity::class, ClearEventEntity::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 abstract class VDriveDatabase : RoomDatabase() {
     abstract fun trips(): TripDao
     abstract fun records(): RecordsDao
+    abstract fun diagnostics(): DiagnosticsDao
 
     companion object {
         @Volatile private var instance: VDriveDatabase? = null
 
         fun get(context: Context): VDriveDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, VDriveDatabase::class.java, "vdrive.db")
+                .addMigrations(MIGRATION_1_2)
                 .build()
                 .also { instance = it }
         }
+    }
+}
+
+/** Versione 2: scansioni delle centraline e cancellazioni. Le tabelle esistenti non cambiano. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `diagnostic_scans` (`id` TEXT NOT NULL, `startedAt` INTEGER NOT NULL, " +
+                "`finishedAt` INTEGER NOT NULL, `voltageV` REAL, `ecusJson` TEXT NOT NULL, " +
+                "`synced` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_diagnostic_scans_startedAt` ON `diagnostic_scans` (`startedAt`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `clear_events` (`id` TEXT NOT NULL, `at` INTEGER NOT NULL, " +
+                "`ecuAddress` INTEGER NOT NULL, `ecuName` TEXT NOT NULL, `protocol` TEXT, `success` INTEGER NOT NULL, " +
+                "`message` TEXT NOT NULL, `beforeJson` TEXT NOT NULL, `afterJson` TEXT, " +
+                "`synced` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_clear_events_at` ON `clear_events` (`at`)")
     }
 }

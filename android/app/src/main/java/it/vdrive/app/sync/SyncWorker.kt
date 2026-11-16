@@ -81,6 +81,16 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 records.markFuelSynced(entry.id)
             }
         }
+        // Per ultima: un server non ancora aggiornato risponde 404 e non deve bloccare il resto.
+        val diagnostics = database.diagnostics()
+        for (scan in diagnostics.unsyncedScans()) {
+            api.uploadScan(scan)
+            diagnostics.markScanSynced(scan.id)
+        }
+        for (event in diagnostics.unsyncedClears()) {
+            api.uploadClear(event)
+            diagnostics.markClearSynced(event.id)
+        }
     }
 
     private companion object {

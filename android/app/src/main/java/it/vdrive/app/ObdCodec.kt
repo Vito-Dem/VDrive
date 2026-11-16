@@ -94,7 +94,7 @@ object ObdCodec {
         return result
     }
 
-    private fun formatFaultCode(first: Int, second: Int): String {
+    internal fun formatFaultCode(first: Int, second: Int): String {
         val system = "PCBU"[first shr 6]
         val digit = (first shr 4) and 0x3
         return "%c%d%X%02X".format(system, digit, first and 0xF, second)

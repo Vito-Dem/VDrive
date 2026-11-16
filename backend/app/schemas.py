@@ -3,7 +3,7 @@ import uuid
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 
 class ApiModel(BaseModel):
@@ -178,6 +178,60 @@ class TripSamplePoint(ApiModel):
     voltage_v: float | None
     fuel_lph: float | None
     altitude_m: float | None
+
+
+FaultCode = Annotated[str, Field(pattern=r"^[PCBU][0-9A-F]{4}$")]
+Protocol = Literal["UDS", "KWP"]
+
+
+class EcuFaultIn(ApiModel):
+    code: FaultCode
+    failure_type: int | None = Field(default=None, ge=0, le=255)
+    status: int = Field(ge=0, le=255)
+
+
+class EcuReportIn(ApiModel):
+    address: int = Field(ge=0, le=255)
+    name: str = Field(min_length=1, max_length=80)
+    protocol: Protocol | None = None
+    part_number: str | None = Field(default=None, max_length=40)
+    software: str | None = Field(default=None, max_length=40)
+    error: str | None = Field(default=None, max_length=200)
+    faults: list[EcuFaultIn] = Field(default_factory=list, max_length=255)
+
+
+class DiagnosticScanIn(ApiModel):
+    id: uuid.UUID
+    started_at: AwareDatetime
+    finished_at: AwareDatetime
+    voltage_v: float | None = Field(default=None, ge=0, le=36)
+    ecus: list[EcuReportIn] = Field(max_length=256)
+
+    @model_validator(mode="after")
+    def _finished_after_start(self) -> "DiagnosticScanIn":
+        if self.finished_at < self.started_at:
+            raise ValueError("La scansione finisce prima di iniziare")
+        return self
+
+
+class DiagnosticScanOut(DiagnosticScanIn):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class ClearEventIn(ApiModel):
+    id: uuid.UUID
+    at: AwareDatetime
+    ecu_address: int = Field(ge=0, le=255)
+    ecu_name: str = Field(min_length=1, max_length=80)
+    protocol: Protocol | None = None
+    success: bool
+    message: str = Field(min_length=1, max_length=200)
+    before: list[EcuFaultIn] = Field(max_length=255)
+    after: list[EcuFaultIn] | None = Field(default=None, max_length=255)
+
+
+class ClearEventOut(ClearEventIn):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
 
 
 class DeleteDataRequest(ApiModel):
