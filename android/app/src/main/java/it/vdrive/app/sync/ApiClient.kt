@@ -143,7 +143,10 @@ class ApiClient(context: Context) {
         call("DELETE", "/v1/fuel-logs/$id", null, acceptNotFound = true)
     }
 
-    private fun call(method: String, path: String, body: JSONObject?, acceptNotFound: Boolean = false) {
+    /** Lettura autenticata: restituisce il JSON della risposta. */
+    fun get(path: String): String = call("GET", path, null)
+
+    private fun call(method: String, path: String, body: JSONObject?, acceptNotFound: Boolean = false): String {
         repeat(2) { attempt ->
             val token = accessToken ?: refresh()
             val base = vault.serverUrl ?: throw SessionExpiredException()
@@ -152,14 +155,15 @@ class ApiClient(context: Context) {
                 .header("Authorization", "Bearer $token")
                 .method(method, if (body == null) null else payload)
                 .build()
-            val (status, _) = execute(request)
+            val (status, text) = execute(request)
             when {
-                status in 200..299 || (acceptNotFound && status == 404) -> return
+                status in 200..299 || (acceptNotFound && status == 404) -> return text
                 status == 401 && attempt == 0 -> accessToken = null
                 status == 401 -> throw SessionExpiredException()
                 else -> throw IOException("Risposta del server: $status")
             }
         }
+        throw SessionExpiredException()
     }
 
     private fun refresh(): String {
