@@ -76,6 +76,7 @@ fun ExploreScreen(onBack: () -> Unit) {
     }.collectAsStateWithLifecycle(emptyList())
     val runner = rememberAdapterRunner()
     var message by remember { mutableStateOf<String?>(null) }
+    var probeLines by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val id = selected?.id
@@ -174,6 +175,40 @@ fun ExploreScreen(onBack: () -> Unit) {
         }
 
         val quickAddresses = quickEcus.map { it.ecuAddress }.distinct()
+        VCard {
+            CardTitle("CAN lento (prova sperimentale)")
+            SecondaryText(
+                "Cerca il bus di body computer e airbag (pin 1 e 9, 50 kbit/s) solo ascoltando: " +
+                    "il vLinker non trasmette nulla sul bus. Quadro acceso e motore spento. " +
+                    "Alla fine l'adattatore torna alle impostazioni normali.",
+            )
+            if (runner.busy == null) {
+                OutlinedButton(
+                    onClick = {
+                        probeLines = emptyList()
+                        runner.run("Collegamento al vLinker…") { session ->
+                            runner.busy = "Provo i canali del vLinker…"
+                            session.probeSlowCan(
+                                report = { line -> probeLines = probeLines + line },
+                                cancelled = runner.cancel::get,
+                            )
+                        }
+                    },
+                    enabled = AppStore.adapterAddress(context) != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Prova CAN lento") }
+            }
+            if (probeLines.isNotEmpty()) {
+                Text(
+                    probeLines.joinToString("\n"),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = VDriveColors.TextSecondary,
+                )
+                SecondaryText("Il risultato è anche nel log: Impostazioni → Prova connessione → Condividi log.")
+            }
+        }
+
         if (lastQuick != null && runner.busy == null) {
             VCard {
                 CardTitle("Scansione completa degli identificativi")

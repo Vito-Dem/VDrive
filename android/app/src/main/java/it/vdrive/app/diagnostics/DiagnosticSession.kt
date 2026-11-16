@@ -10,6 +10,7 @@ import it.vdrive.app.EcuFault
 import it.vdrive.app.ExploreCodec
 import it.vdrive.app.ExploreEntry
 import it.vdrive.app.ObdCodec
+import it.vdrive.app.ProbeCodec
 import it.vdrive.app.recording.AdapterLink
 import it.vdrive.app.recording.ElmConnection
 import it.vdrive.app.recording.RecordingService
@@ -312,6 +313,75 @@ class DiagnosticSession private constructor(
         }
     }
 
+    /* ---------- prova del CAN lento ---------- */
+
+    /**
+     * Cerca il CAN lento della Giulietta senza trasmettere: prova i preset accettati dal vLinker,
+     * a 50 kbit/s, in ascolto silenzioso (STCMM 0, nessun ACK), prima normalmente e poi con
+     * l'interruttore FCAN. Alla fine rimette sempre l'adattatore com'era.
+     */
+    fun probeSlowCan(report: (String) -> Unit, cancelled: () -> Boolean) {
+        fun ask(command: String): String {
+            val raw = try {
+                connection.send(command, PROBE_COMMAND_TIMEOUT_MS)
+            } catch (error: IOException) {
+                "(nessuna risposta)"
+            }
+            val text = ObdCodec.cleanLines(raw).joinToString(" ").ifEmpty { "(vuoto)" }
+            report("$command → $text")
+            log("CAN lento: $command → $text")
+            return raw
+        }
+
+        try {
+            ask("ATI")
+            ask("STI")
+            ask("STDI")
+            val supported = ProbeCodec.CANDIDATE_PRESETS.filter { preset ->
+                if (cancelled()) throw CancelledException()
+                runCatching { ProbeCodec.accepted(connection.send("STP $preset", PROBE_COMMAND_TIMEOUT_MS)) }
+                    .getOrDefault(false)
+            }
+            report("Preset accettati: ${supported.joinToString(" ").ifEmpty { "nessuno" }}")
+            log("CAN lento: preset accettati ${supported.joinToString(" ")}")
+            val presets = ProbeCodec.listenPresets(supported)
+            if (presets.isEmpty()) {
+                report("Nessun canale oltre a quello principale: mi fermo")
+                return
+            }
+            ask("ATH1")
+            for (fcan in listOf(false, true)) {
+                if (fcan && !ProbeCodec.accepted(ask("VTSWGP FCAN1"))) {
+                    report("L'interruttore FCAN non è accettato: fine della prova")
+                    break
+                }
+                for (preset in presets) {
+                    if (cancelled()) throw CancelledException()
+                    val label = "preset $preset${if (fcan) " con FCAN" else ""}"
+                    if (!ProbeCodec.accepted(ask("STP $preset")) || !ProbeCodec.accepted(ask("STPBR ${ProbeCodec.SLOW_CAN_BAUD}"))) {
+                        report("$label: non configurabile")
+                        continue
+                    }
+                    // Senza ascolto silenzioso l'adattatore confermerebbe i frame: alla velocità sbagliata
+                    // disturberebbe il bus. In quel caso non si ascolta affatto.
+                    if (!ProbeCodec.accepted(ask("STCMM 0"))) {
+                        report("$label: ascolto silenzioso non supportato, salto")
+                        continue
+                    }
+                    val capture = ProbeCodec.parseCapture(connection.monitor("STMA", LISTEN_MS))
+                    val summary = "$label: ${capture.frames} frame, ${capture.identifiers.size} identificativi, ${capture.errors} errori"
+                    report(summary)
+                    log("CAN lento: $summary ${capture.samples.joinToString(" ")}")
+                    capture.samples.forEach { report("   $it") }
+                }
+            }
+        } finally {
+            // Sempre: l'interruttore torna spento e l'adattatore riparte dalle impostazioni normali.
+            runCatching { ask("VTSWGP FCAN0") }
+            runCatching { ask("ATZ") }
+        }
+    }
+
     class CancelledException : IOException("Scansione interrotta")
 
     companion object {
@@ -330,6 +400,8 @@ class DiagnosticSession private constructor(
         private const val PROBE_READ_TIMEOUT = "ATST32"
         private const val FAST_COMMAND_TIMEOUT_MS = 2_000L
         private const val BLOCK_SIZE = 256
+        private const val PROBE_COMMAND_TIMEOUT_MS = 2_000L
+        private const val LISTEN_MS = 3_000L
         // Sessione non adatta o condizioni non corrette: si riprova nella sessione estesa.
         private val SESSION_REFUSALS = setOf(0x22, 0x7E, 0x7F)
 
