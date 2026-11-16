@@ -8,7 +8,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -17,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,10 +40,6 @@ import it.vdrive.app.ui.faultDescription
 import it.vdrive.app.ui.formatDay
 import it.vdrive.app.ui.formatTime
 import it.vdrive.app.ui.theme.VDriveColors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PERMIT_VALIDITY_MS = 60_000L
 private const val AIRBAG = 0x58
@@ -62,63 +56,34 @@ private fun progressFraction(progress: ScanProgress) = when (progress) {
     is ScanProgress.Reading -> 0.8f + progress.index.toFloat() / progress.total * 0.2f
 }
 
-private fun errorText(error: Exception): String = when (error) {
-    is DiagnosticSession.CancelledException -> "Scansione interrotta"
-    is IllegalStateException, is IOException -> error.message ?: "Errore di collegamento"
-    else -> "Errore inatteso: ${error.javaClass.simpleName}"
-}
-
 @Composable
 fun DiagnosticsScreen(onBack: () -> Unit, onExplore: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val database = remember { VDriveDatabase.get(context) }
     val latest by remember { database.diagnostics().observeLatestScan() }.collectAsStateWithLifecycle(null)
     val clears by remember { database.diagnostics().observeClears() }.collectAsStateWithLifecycle(emptyList())
     val tripFaults by remember { database.records().observeFaults() }.collectAsStateWithLifecycle(emptyList())
     val ecus = remember(latest) { latest?.let { DiagnosticsStore.ecusFromJson(it.ecusJson) }.orEmpty() }
-    val cancel = remember { AtomicBoolean(false) }
-    var busy by remember { mutableStateOf<String?>(null) }
-    var fraction by remember { mutableStateOf<Float?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val runner = rememberAdapterRunner()
     var lastClear by remember { mutableStateOf<ClearResult?>(null) }
     var clearTarget by remember { mutableStateOf<EcuReport?>(null) }
     var finalConfirm by remember { mutableStateOf(false) }
 
-    fun runWithAdapter(start: String, work: (DiagnosticSession) -> Unit) {
-        cancel.set(false)
-        error = null
-        busy = start
-        fraction = null
-        scope.launch(Dispatchers.IO) {
-            try {
-                busy = "Collegamento al vLinker…"
-                DiagnosticSession.openStoppingRecorder(context).use(work)
-            } catch (failure: Exception) {
-                error = errorText(failure)
-                AppStore.log(context, "Diagnosi non riuscita: ${failure.javaClass.simpleName}")
-            } finally {
-                busy = null
-                fraction = null
-            }
-        }
-    }
-
-    fun scan() = runWithAdapter("Avvio scansione…") { session ->
+    fun scan() = runner.run("Collegamento al vLinker…") { session ->
         val report = session.scan(
             onProgress = { progress ->
-                busy = progressText(progress)
-                fraction = progressFraction(progress)
+                runner.busy = progressText(progress)
+                runner.fraction = progressFraction(progress)
             },
-            cancelled = cancel::get,
+            cancelled = runner.cancel::get,
         )
         DiagnosticsStore.saveScan(context, report)
     }
 
     fun clear(ecu: EcuReport) {
         val permit = ClearPermit(ecu.address, System.currentTimeMillis() + PERMIT_VALIDITY_MS)
-        runWithAdapter("Preparo la cancellazione…") { session ->
-            busy = "Cancello gli errori di ${ecu.name}…"
+        runner.run("Collegamento al vLinker…") { session ->
+            runner.busy = "Cancello gli errori di ${ecu.name}…"
             val result = session.clear(ecu, permit)
             DiagnosticsStore.saveClear(context, result)
             lastClear = result
@@ -132,17 +97,8 @@ fun DiagnosticsScreen(onBack: () -> Unit, onExplore: () -> Unit) {
                 "Cerca le centraline sul CAN principale e ne legge gli errori. Quadro acceso; " +
                     "se c'è una registrazione in corso viene fermata.",
             )
-            val running = busy
-            if (running != null) {
-                Text(running, style = MaterialTheme.typography.bodyMedium)
-                val value = fraction
-                if (value != null) {
-                    LinearProgressIndicator(progress = { value }, modifier = Modifier.fillMaxWidth(), color = VDriveColors.Red)
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = VDriveColors.Red)
-                }
-                OutlinedButton(onClick = { cancel.set(true) }, modifier = Modifier.fillMaxWidth()) { Text("Interrompi") }
-            } else {
+            AdapterProgress(runner)
+            if (runner.busy == null) {
                 Button(
                     onClick = { scan() },
                     enabled = AppStore.adapterAddress(context) != null,
@@ -152,13 +108,13 @@ fun DiagnosticsScreen(onBack: () -> Unit, onExplore: () -> Unit) {
                     Text(if (latest == null) "Avvia scansione" else "Ripeti scansione")
                 }
             }
-            error?.let { Text(it, color = VDriveColors.RedText, style = MaterialTheme.typography.bodyMedium) }
+            runner.error?.let { Text(it, color = VDriveColors.RedText, style = MaterialTheme.typography.bodyMedium) }
             latest?.let {
                 SecondaryText("Ultima scansione: ${formatDay(it.startedAt)} alle ${formatTime(it.startedAt)} · ${ecus.size} centraline")
             }
         }
 
-        OutlinedButton(onClick = onExplore, enabled = busy == null, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onExplore, enabled = runner.busy == null, modifier = Modifier.fillMaxWidth()) {
             Text("Esplora tutti i dati raggiungibili")
         }
 
@@ -168,7 +124,7 @@ fun DiagnosticsScreen(onBack: () -> Unit, onExplore: () -> Unit) {
             EmptyMessage("Nessuna centralina trovata", "Controlla che il quadro sia acceso e riprova.")
         }
         ecus.forEach { ecu ->
-            EcuCard(ecu, enabled = busy == null, onClear = { clearTarget = ecu })
+            EcuCard(ecu, enabled = runner.busy == null, onClear = { clearTarget = ecu })
         }
 
         VCard {

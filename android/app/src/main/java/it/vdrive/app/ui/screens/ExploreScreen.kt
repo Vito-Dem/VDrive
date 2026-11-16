@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -42,8 +41,6 @@ import it.vdrive.app.ui.formatTime
 import it.vdrive.app.ui.theme.VDriveColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 
 // Sotto questa tensione la scansione completa si ferma: con il quadro acceso a lungo la batteria si scarica.
 private const val MIN_BATTERY_V = 12.1
@@ -63,14 +60,6 @@ private fun ecuLabel(address: Int) = DiagCodec.probableName(address)?.let { "$it
 
 private fun minutes(seconds: Long) = if (seconds < 120) "$seconds s" else "${seconds / 60} min"
 
-private fun explorationError(error: Exception): String = when (error) {
-    is DiagnosticSession.LowBatteryException ->
-        "Batteria a %.1f V: mi fermo per non scaricarla. Accendi il motore o riprendi più tardi.".format(error.voltage)
-    is DiagnosticSession.CancelledException -> "Interrotta"
-    is IllegalStateException, is IOException -> error.message ?: "Errore di collegamento"
-    else -> "Errore inatteso: ${error.javaClass.simpleName}"
-}
-
 @Composable
 fun ExploreScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -85,9 +74,7 @@ fun ExploreScreen(onBack: () -> Unit) {
     val quickEcus by remember(lastQuick?.id) {
         lastQuick?.let { dao.observeEntries(it.id) } ?: kotlinx.coroutines.flow.flowOf(emptyList())
     }.collectAsStateWithLifecycle(emptyList())
-    val cancel = remember { AtomicBoolean(false) }
-    var busy by remember { mutableStateOf<String?>(null) }
-    var fraction by remember { mutableStateOf<Float?>(null) }
+    val runner = rememberAdapterRunner()
     var message by remember { mutableStateOf<String?>(null) }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -104,42 +91,24 @@ fun ExploreScreen(onBack: () -> Unit) {
         }
     }
 
-    fun withAdapter(start: String, work: (DiagnosticSession) -> Unit) {
-        cancel.set(false)
-        message = null
-        busy = start
-        fraction = null
-        scope.launch(Dispatchers.IO) {
-            try {
-                DiagnosticSession.openStoppingRecorder(context).use(work)
-            } catch (error: Exception) {
-                message = explorationError(error)
-                AppStore.log(context, "Esplorazione interrotta: ${error.javaClass.simpleName}")
-            } finally {
-                busy = null
-                fraction = null
-            }
-        }
-    }
-
-    fun quick() = withAdapter("Collegamento al vLinker…") { session ->
+    fun quick() = runner.run("Collegamento al vLinker…") { session ->
         var exploration = ExploreStore.start(context, ExploreStore.QUICK, null, session.voltage(), null)
         selectedId = exploration.id
         val ecus = session.discover(
             onProgress = { progress ->
                 if (progress is ScanProgress.Searching) {
-                    busy = "Cerco centraline: %02X di FF, trovate %d".format(progress.address, progress.found)
-                    fraction = progress.address / 255f * 0.3f
+                    runner.busy = "Cerco centraline: %02X di FF, trovate %d".format(progress.address, progress.found)
+                    runner.fraction = progress.address / 255f * 0.3f
                 }
             },
-            cancelled = cancel::get,
+            cancelled = runner.cancel::get,
         )
         var total = 0
         ecus.forEachIndexed { index, ecu ->
-            val found = session.exploreEcu(ecu, onStep = { busy = it }, cancelled = cancel::get)
+            val found = session.exploreEcu(ecu, onStep = { runner.busy = it }, cancelled = runner.cancel::get)
             ExploreStore.addEntries(context, exploration.id, found)
             total += found.size
-            fraction = 0.3f + 0.7f * (index + 1) / ecus.size
+            runner.fraction = 0.3f + 0.7f * (index + 1) / ecus.size
         }
         exploration = exploration.copy(
             finishedAt = System.currentTimeMillis(),
@@ -148,7 +117,7 @@ fun ExploreScreen(onBack: () -> Unit) {
         ExploreStore.update(context, exploration)
     }
 
-    fun full(ecu: Int) = withAdapter("Collegamento al vLinker…") { session ->
+    fun full(ecu: Int) = runner.run("Collegamento al vLinker…") { session ->
         val resumable = explorations.firstOrNull {
             it.kind == ExploreStore.FULL && it.ecuAddress == ecu && it.finishedAt == null && it.nextIdentifier != null
         }
@@ -164,12 +133,12 @@ fun ExploreScreen(onBack: () -> Unit) {
                     exploration = exploration.copy(nextIdentifier = nextId)
                     ExploreStore.update(context, exploration)
                     val remaining = ExploreCodec.FULL_SCAN_LAST + 1 - nextId
-                    fraction = nextId / 65536f
-                    busy = "${ecuLabel(ecu)}: identificativo %04X, mancano circa %s".format(
+                    runner.fraction = nextId / 65536f
+                    runner.busy = "${ecuLabel(ecu)}: identificativo %04X, mancano circa %s".format(
                         nextId, minutes(ExploreCodec.fullScanSeconds(remaining)),
                     )
                 },
-                cancelled = cancel::get,
+                cancelled = runner.cancel::get,
             )
             exploration = if (next == null) {
                 exploration.copy(finishedAt = System.currentTimeMillis(), nextIdentifier = null, message = "Completata")
@@ -192,17 +161,8 @@ fun ExploreScreen(onBack: () -> Unit) {
                     "freeze frame, test di bordo (utili per il P0130), informazioni veicolo e identificazione. " +
                     "Solo richieste di lettura. Quadro acceso; l'eventuale registrazione viene fermata.",
             )
-            val running = busy
-            if (running != null) {
-                Text(running, style = MaterialTheme.typography.bodyMedium)
-                val value = fraction
-                if (value != null) {
-                    LinearProgressIndicator(progress = { value }, modifier = Modifier.fillMaxWidth(), color = VDriveColors.Red)
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = VDriveColors.Red)
-                }
-                OutlinedButton(onClick = { cancel.set(true) }, modifier = Modifier.fillMaxWidth()) { Text("Interrompi") }
-            } else {
+            AdapterProgress(runner)
+            if (runner.busy == null) {
                 Button(
                     onClick = { quick() },
                     enabled = AppStore.adapterAddress(context) != null,
@@ -210,11 +170,11 @@ fun ExploreScreen(onBack: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = VDriveColors.Red),
                 ) { Text("Esplorazione rapida (pochi minuti)") }
             }
-            message?.let { Text(it, color = VDriveColors.Warning, style = MaterialTheme.typography.bodyMedium) }
+            (runner.error ?: message)?.let { Text(it, color = VDriveColors.Warning, style = MaterialTheme.typography.bodyMedium) }
         }
 
         val quickAddresses = quickEcus.map { it.ecuAddress }.distinct()
-        if (lastQuick != null && busy == null) {
+        if (lastQuick != null && runner.busy == null) {
             VCard {
                 CardTitle("Scansione completa degli identificativi")
                 SecondaryText(

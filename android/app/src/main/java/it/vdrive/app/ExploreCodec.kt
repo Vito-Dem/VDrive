@@ -180,7 +180,7 @@ object ExploreCodec {
         0x09 -> text(if (id in setOf(0x02, 0x04, 0x0A)) data.drop(1) else data)
         0x06 -> monitorResults(data)
         else -> text(data)
-    }
+    }?.take(MAX_DECODED_CHARS)
 
     /** Testo stampabile, se i byte lo sono quasi tutti (codici ricambio, versioni, VIN). */
     fun text(data: List<Int>): String? {
@@ -207,6 +207,8 @@ object ExploreCodec {
 
     const val FULL_SCAN_LAST = 0xFFFF
     const val MAX_VALUE_BYTES = 512
+    // Limite del server per il valore decodificato.
+    const val MAX_DECODED_CHARS = 300
     val IDENTIFICATION_RANGE = 0xF180..0xF1FF
 }
 

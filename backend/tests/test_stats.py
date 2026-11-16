@@ -61,6 +61,11 @@ def test_engine_off_burns_no_fuel_even_with_a_bogus_maf() -> None:
     assert stats.fuel_estimated is True
 
 
+def test_engine_off_alone_is_not_fuel_data() -> None:
+    stats = compute_trip_stats([Point(0, rpm=0, maf_gs=178.9), Point(10, rpm=0, maf_gs=178.9)])
+    assert stats.fuel_l is None
+
+
 def test_maf_without_rpm_is_still_estimated() -> None:
     stats = compute_trip_stats([Point(0, rpm=None, maf_gs=20), Point(10, rpm=None, maf_gs=20)])
     assert stats.fuel_l is not None and stats.fuel_l > 0

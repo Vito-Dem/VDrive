@@ -101,9 +101,15 @@ function shell(sessionInfo) {
     logout.disabled = true;
     try {
       await api('/web/logout', { method: 'POST' });
-    } finally {
-      loginView('Sei uscito. Per rientrare serve un nuovo codice.');
+    } catch (error) {
+      if (!(error instanceof AuthError)) {
+        // La sessione non è stata revocata: meglio dirlo che fingere di essere usciti.
+        logout.disabled = false;
+        logout.textContent = 'Uscita non riuscita, riprova';
+        return;
+      }
     }
+    loginView('Sei uscito. Per rientrare serve un nuovo codice.');
   });
   main = h('main', { class: 'content', id: 'main', tabindex: '-1' });
   clear(root).append(

@@ -315,8 +315,12 @@ interface ExplorationDao {
     )
     fun needingSync(): List<ExplorationEntity>
 
-    @Query("UPDATE explorations SET synced = 1 WHERE id = :id AND synced = 0")
-    fun markSynced(id: String)
+    /** Solo se la riga è ancora quella inviata: un aggiornamento nel frattempo resta da inviare. */
+    @Query(
+        "UPDATE explorations SET synced = 1 WHERE id = :id AND synced = 0 AND finishedAt IS :finishedAt " +
+            "AND nextIdentifier IS :nextIdentifier AND message IS :message",
+    )
+    fun markSynced(id: String, finishedAt: Long?, nextIdentifier: Int?, message: String?)
 
     @Query("SELECT * FROM exploration_entries WHERE explorationId = :id AND synced = 0 LIMIT :limit")
     fun unsyncedEntries(id: String, limit: Int): List<ExplorationEntryEntity>

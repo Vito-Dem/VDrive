@@ -21,12 +21,19 @@ To = Annotated[AwareDatetime, Query(alias="to")]
 TimeZone = Annotated[str, Query(alias="tz", min_length=1, max_length=64)]
 
 
+_known_timezones: set[str] = set()
+
+
 async def _check_period(session: Session, start: datetime, end: datetime, tz: str) -> None:
     if end <= start:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Intervallo non valido")
+    if tz in _known_timezones:
+        return
+    # pg_timezone_names legge tutto il database dei fusi: lo si interroga una volta per nome.
     known = await session.execute(text("SELECT 1 FROM pg_timezone_names WHERE name = :tz"), {"tz": tz})
     if known.first() is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Fuso orario non valido")
+    _known_timezones.add(tz)
 
 
 def _band_labels(limits: list[int], unit: str, zero: str) -> list[str]:

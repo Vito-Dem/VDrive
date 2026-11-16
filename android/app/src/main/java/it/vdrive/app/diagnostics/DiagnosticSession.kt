@@ -183,7 +183,8 @@ class DiagnosticSession private constructor(
      * test di bordo, informazioni veicolo, identificazione UDS e, per le centraline KWP2000, i dati locali.
      */
     fun exploreEcu(ecu: Int, onStep: (String) -> Unit, cancelled: () -> Boolean): List<ExploreEntry> {
-        connection.send(READ_TIMEOUT)
+        // Circa 200 ms per frame: una centralina che non risponde a una richiesta costa poco.
+        connection.send(PROBE_READ_TIMEOUT)
         select(ecu)
         val entries = mutableListOf<ExploreEntry>()
         val label = DiagCodec.probableName(ecu) ?: "centralina %02X".format(ecu)
@@ -243,13 +244,13 @@ class DiagnosticSession private constructor(
 
     class LowBatteryException(val voltage: Double) : IOException("Batteria a %.1f V".format(voltage))
 
-    /** True o false se si capisce con certezza; null se né i giri né la tensione lo dicono. */
+    /**
+     * True o false dai giri del motore; null se la centralina non li fornisce. La tensione non basta:
+     * sulla Giulietta la ricarica intelligente tiene la batteria a 12,2–12,8 V anche a motore acceso.
+     */
     private fun engineRunning(): Boolean? {
         select(ENGINE)
-        val raw = connection.send("010C", READ_COMMAND_TIMEOUT_MS)
-        ObdCodec.parseRpm(raw)?.let { return it > 0 }
-        val voltage = ObdCodec.parseVoltage(connection.send("ATRV")) ?: return null
-        return voltage >= ENGINE_RUNNING_VOLTAGE
+        return ObdCodec.parseRpm(connection.send("010C", READ_COMMAND_TIMEOUT_MS))?.let { it > 0 }
     }
 
     /**
@@ -315,7 +316,6 @@ class DiagnosticSession private constructor(
 
     companion object {
         private const val ENGINE = 0x10
-        private const val ENGINE_RUNNING_VOLTAGE = 13.4
         private const val RESET_TIMEOUT_MS = 5_000L
         private const val PROBE_TIMEOUT_MS = 2_000L
         private const val READ_COMMAND_TIMEOUT_MS = 8_000L
@@ -327,6 +327,7 @@ class DiagnosticSession private constructor(
         private const val READ_TIMEOUT = "ATSTFF"
         // Scansione completa: le centraline rispondono "non supportato" in pochi millisecondi.
         private const val FAST_TIMEOUT = "ATST0C"
+        private const val PROBE_READ_TIMEOUT = "ATST32"
         private const val FAST_COMMAND_TIMEOUT_MS = 2_000L
         private const val BLOCK_SIZE = 256
         // Sessione non adatta o condizioni non corrette: si riprova nella sessione estesa.

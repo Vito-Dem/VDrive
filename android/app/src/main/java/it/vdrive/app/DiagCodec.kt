@@ -116,7 +116,9 @@ object DiagCodec {
     fun parseIdentifier(bytes: List<Int>?, identifier: Int): String? {
         if (bytes == null || bytes.size < 4 || bytes[0] != 0x62) return null
         if (bytes[1] != identifier shr 8 || bytes[2] != (identifier and 0xFF)) return null
-        return bytes.drop(3).filter { it in 0x20..0x7E }.joinToString("") { it.toChar().toString() }.trim().ifEmpty { null }
+        val text = bytes.drop(3).filter { it in 0x20..0x7E }.joinToString("") { it.toChar().toString() }.trim()
+        // Il server accetta al massimo 40 caratteri per codice ricambio e versione.
+        return text.take(MAX_IDENTIFIER_TEXT).ifEmpty { null }
     }
 
     fun isClearAccepted(bytes: List<Int>?): Boolean = bytes?.firstOrNull() == 0x54
@@ -140,6 +142,7 @@ object DiagCodec {
 
     // Presente ora, in sospeso, memorizzato o spia accesa: il resto è solo lo stato dei test.
     private const val UDS_RELEVANT = 0x01 or 0x04 or 0x08 or 0x80
+    private const val MAX_IDENTIFIER_TEXT = 40
     private val DISCOVERY = Regex("18DAF1([0-9A-F]{2})([0-9A-F]*)")
 }
 

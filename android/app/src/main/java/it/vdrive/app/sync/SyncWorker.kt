@@ -22,7 +22,8 @@ object SyncScheduler {
 
     fun syncNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("sync-now", ExistingWorkPolicy.KEEP, request)
+        // Una richiesta durante un invio in corso viene accodata, non scartata.
+        WorkManager.getInstance(context).enqueueUniqueWork("sync-now", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
     fun schedulePeriodic(context: Context) {
@@ -94,7 +95,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val explorations = database.explorations()
         for (exploration in explorations.needingSync()) {
             api.uploadExploration(exploration)
-            explorations.markSynced(exploration.id)
+            explorations.markSynced(exploration.id, exploration.finishedAt, exploration.nextIdentifier, exploration.message)
             while (true) {
                 val batch = explorations.unsyncedEntries(exploration.id, BATCH_SIZE)
                 if (batch.isEmpty()) break

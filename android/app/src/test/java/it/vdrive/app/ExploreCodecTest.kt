@@ -68,6 +68,15 @@ class ExploreCodecTest {
     }
 
     @Test
+    fun keepsValuesWithinServerLimits() {
+        val long = "A".repeat(400).map { it.code }
+        assertEquals(ExploreCodec.MAX_DECODED_CHARS, ExploreCodec.decode(0x22, 0x1234, long)!!.length)
+        assertEquals(1024, ExploreCodec.hex(List(600) { 0xAB }).length)
+        val identifier = listOf(0x62, 0xF1, 0x95) + "X".repeat(60).map { it.code }
+        assertEquals(40, DiagCodec.parseIdentifier(identifier, 0xF195)!!.length)
+    }
+
+    @Test
     fun estimatesFullScanDuration() {
         assertEquals(3932L, ExploreCodec.fullScanSeconds(65536))
     }
