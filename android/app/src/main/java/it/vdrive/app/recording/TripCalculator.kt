@@ -80,7 +80,10 @@ object TripCalculator {
                     (current.rpm ?: 0.0) > 0 -> idle += gap
                 }
             }
-            val measured = current.fuelLph
+            // Motore spento, per esempio con lo Start&Stop: il debimetro segna valori senza senso
+            // (circa 179 g/s sulla Giulietta), ma il consumo è zero.
+            val engineOff = current.rpm != null && current.rpm <= 0
+            val measured = if (engineOff) 0.0 else current.fuelLph
             val derived = current.mafGs?.let { it * 3600 / (DIESEL_AIR_FUEL_RATIO * DIESEL_GRAMS_PER_LITER) }
             val rate = measured ?: derived
             if (rate != null) {

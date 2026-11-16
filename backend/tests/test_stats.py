@@ -53,6 +53,19 @@ def test_maf_fuel_is_marked_as_estimated() -> None:
     assert stats.fuel_l is not None
 
 
+def test_engine_off_burns_no_fuel_even_with_a_bogus_maf() -> None:
+    # Start&Stop: 10 s di motore acceso a 20 g/s, poi 10 s spento con il debimetro a 178,9 g/s.
+    points = [Point(0, maf_gs=20), Point(10, rpm=0, maf_gs=178.9), Point(20, rpm=0, maf_gs=178.9)]
+    stats = compute_trip_stats(points)
+    assert stats.fuel_l == compute_trip_stats(points[:2]).fuel_l
+    assert stats.fuel_estimated is True
+
+
+def test_maf_without_rpm_is_still_estimated() -> None:
+    stats = compute_trip_stats([Point(0, rpm=None, maf_gs=20), Point(10, rpm=None, maf_gs=20)])
+    assert stats.fuel_l is not None and stats.fuel_l > 0
+
+
 def test_real_consumption_ignores_first_fill() -> None:
     logs = [Fill(1_000, 50), Fill(1_400, 10, full_tank=False), Fill(2_000, 40)]
     assert real_liters_per_100km(logs) == 5.0

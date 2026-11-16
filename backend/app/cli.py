@@ -7,8 +7,9 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import get_sessionmaker
-from app.models import AuditLog, Device, PairingCode
+from app.models import AuditLog, Device, PairingCode, Sample, Trip, TripStats
 from app.security import hash_secret, new_pairing_code
+from app.stats import compute_trip_stats
 
 
 async def create_pairing_code() -> None:
@@ -40,6 +41,23 @@ async def revoke_device(device_id: uuid.UUID) -> None:
     print("Dispositivo revocato")
 
 
+async def recompute_stats() -> None:
+    """Ricalcola le statistiche dei viaggi conclusi, dopo una correzione dei calcoli."""
+    async with get_sessionmaker()() as session:
+        trips = (await session.execute(select(Trip).where(Trip.ended_at.is_not(None)))).scalars().all()
+        for trip in trips:
+            samples = (await session.execute(select(Sample).where(Sample.trip_id == trip.id))).scalars().all()
+            computed = compute_trip_stats(list(samples))
+            stats = await session.get(TripStats, trip.id) or TripStats(trip_id=trip.id)
+            for name, value in computed.__dict__.items():
+                setattr(stats, name, value)
+            stats.computed_at = datetime.now(UTC)
+            session.add(stats)
+        session.add(AuditLog(action="stats_recomputed"))
+        await session.commit()
+    print(f"Viaggi ricalcolati: {len(trips)}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="vdrive")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -47,12 +65,15 @@ def main() -> None:
     commands.add_parser("devices", help="Elenca i dispositivi")
     revoke = commands.add_parser("revoke", help="Revoca un dispositivo")
     revoke.add_argument("device_id", type=uuid.UUID)
+    commands.add_parser("recompute-stats", help="Ricalcola le statistiche dei viaggi")
     args = parser.parse_args()
 
     if args.command == "pair-code":
         asyncio.run(create_pairing_code())
     elif args.command == "devices":
         asyncio.run(list_devices())
+    elif args.command == "recompute-stats":
+        asyncio.run(recompute_stats())
     else:
         asyncio.run(revoke_device(args.device_id))
 
