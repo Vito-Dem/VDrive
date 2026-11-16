@@ -1,6 +1,10 @@
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# L'immagine Python arriva dopo le correzioni di Debian: le applico qui, come chiede la scansione Trivy.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 RUN adduser --system --group --no-create-home vdrive
 WORKDIR /srv
 COPY requirements.txt .

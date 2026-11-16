@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.deps import CurrentDevice, Session
 from app.models import Sample, Trip, TripStats, utc_now
-from app.schemas import BatchResult, SampleBatch, StatsOut, TripCreate, TripFinish, TripOut
+from app.schemas import BatchResult, SampleBatch, StatsOut, TripCreate, TripFinish, TripOut, TripSamplePoint
 from app.stats import compute_trip_stats
 
 router = APIRouter(prefix="/v1/trips", tags=["trips"])
@@ -93,6 +93,48 @@ async def list_trips(
 async def get_trip(trip_id: uuid.UUID, device: CurrentDevice, session: Session) -> TripOut:
     trip = await _get_trip(session, trip_id)
     return _trip_out(trip, await session.get(TripStats, trip_id))
+
+
+@router.get("/{trip_id}/samples", response_model=list[TripSamplePoint])
+async def get_trip_samples(
+    trip_id: uuid.UUID,
+    device: CurrentDevice,
+    session: Session,
+    points: Annotated[int, Query(ge=10, le=MAX_TRACK_POINTS)] = 600,
+) -> list[TripSamplePoint]:
+    """Serie temporali per i grafici: senza coordinate, ridotte a circa `points` valori."""
+    await _get_trip(session, trip_id)
+    rows = (
+        await session.execute(
+            select(
+                Sample.ts,
+                Sample.obd_speed_kmh,
+                Sample.gps_speed_kmh,
+                Sample.rpm,
+                Sample.coolant_c,
+                Sample.load_pct,
+                Sample.voltage_v,
+                Sample.fuel_lph,
+                Sample.altitude_m,
+            )
+            .where(Sample.trip_id == trip_id)
+            .order_by(Sample.seq)
+        )
+    ).all()
+    step = -(-len(rows) // points) or 1
+    return [
+        TripSamplePoint(
+            ts=row.ts,
+            speed_kmh=row.obd_speed_kmh if row.obd_speed_kmh is not None else row.gps_speed_kmh,
+            rpm=row.rpm,
+            coolant_c=row.coolant_c,
+            load_pct=row.load_pct,
+            voltage_v=row.voltage_v,
+            fuel_lph=row.fuel_lph,
+            altitude_m=row.altitude_m,
+        )
+        for row in rows[::step]
+    ]
 
 
 @router.get("/{trip_id}/track")

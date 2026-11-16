@@ -32,10 +32,10 @@ async def _issue_tokens(session: Session, device: Device, parent_id: uuid.UUID |
     )
 
 
-@router.post("/pair", response_model=TokenResponse)
-async def pair(body: PairRequest, request: Request, session: Session) -> TokenResponse:
+async def consume_pairing_code(session: Session, request: Request, code: str, device_name: str) -> Device:
+    """Usa il codice monouso e crea il dispositivo: vale per il telefono e per il browser."""
     pair_limiter.check(client_key(request))
-    code_hash = hash_secret(normalize_pairing_code(body.code))
+    code_hash = hash_secret(normalize_pairing_code(code))
     now = utc_now()
     result = await session.execute(
         update(PairingCode)
@@ -48,9 +48,15 @@ async def pair(body: PairRequest, request: Request, session: Session) -> TokenRe
         await session.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Codice non valido o scaduto")
 
-    device = Device(name=body.device_name)
+    device = Device(name=device_name)
     session.add(device)
     await session.flush()
+    return device
+
+
+@router.post("/pair", response_model=TokenResponse)
+async def pair(body: PairRequest, request: Request, session: Session) -> TokenResponse:
+    device = await consume_pairing_code(session, request, body.code, body.device_name)
     tokens = await _issue_tokens(session, device)
     session.add(AuditLog(action="device_paired", device_id=device.id))
     await session.commit()

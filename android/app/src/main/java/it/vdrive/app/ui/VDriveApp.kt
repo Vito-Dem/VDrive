@@ -15,6 +15,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import androidx.navigation.navArgument
 import it.vdrive.app.AppStore
 import it.vdrive.app.ui.screens.ConnectionTestScreen
 import it.vdrive.app.ui.screens.DiagnosticsScreen
+import it.vdrive.app.ui.screens.ExploreScreen
 import it.vdrive.app.ui.screens.FuelScreen
 import it.vdrive.app.ui.screens.HomeScreen
 import it.vdrive.app.ui.screens.LiveScreen
@@ -40,6 +42,7 @@ import it.vdrive.app.ui.screens.StatsScreen
 import it.vdrive.app.ui.screens.TripDetailScreen
 import it.vdrive.app.ui.screens.TripsScreen
 import it.vdrive.app.ui.theme.VDriveColors
+import kotlinx.coroutines.flow.first
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
@@ -52,12 +55,29 @@ private val tabs = listOf(
 )
 
 @Composable
-fun VDriveApp() {
+fun VDriveApp(requestedRoute: String? = null, onRouteOpened: () -> Unit = {}) {
     val context = LocalContext.current
     val startDestination = remember { if (AppStore.adapterAddress(context) == null) "setup" else "home" }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+
+    fun openTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    // Una pagina chiesta da fuori, per esempio dalla notifica: si apre solo a configurazione fatta.
+    LaunchedEffect(requestedRoute) {
+        val route = requestedRoute ?: return@LaunchedEffect
+        // Dopo un avvio da notifica il grafo di navigazione può non essere ancora pronto.
+        navController.currentBackStackEntryFlow.first()
+        if (startDestination != "setup" && tabs.any { it.route == route }) openTab(route)
+        onRouteOpened()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -67,13 +87,7 @@ fun VDriveApp() {
                 tabs.forEach { tab ->
                     NavigationBarItem(
                         selected = currentRoute == tab.route,
-                        onClick = {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { openTab(tab.route) },
                         icon = { Icon(tab.icon, contentDescription = null) },
                         label = { Text(tab.label, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(
@@ -112,7 +126,13 @@ fun VDriveApp() {
             composable("trips") { TripsScreen(onOpenTrip = { navController.navigate("trip/$it") }) }
             composable("stats") { StatsScreen() }
             composable("more") { MoreScreen(onNavigate = { navController.navigate(it) }) }
-            composable("diagnostics") { DiagnosticsScreen(onBack = { navController.popBackStack() }) }
+            composable("diagnostics") {
+                DiagnosticsScreen(
+                    onBack = { navController.popBackStack() },
+                    onExplore = { navController.navigate("explore") },
+                )
+            }
+            composable("explore") { ExploreScreen(onBack = { navController.popBackStack() }) }
             composable("fuel") { FuelScreen(onBack = { navController.popBackStack() }) }
             composable("settings") {
                 SettingsScreen(

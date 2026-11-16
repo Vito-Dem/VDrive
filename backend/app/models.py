@@ -1,8 +1,9 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -113,6 +114,66 @@ class FuelLog(Base):
     total_eur: Mapped[float | None] = mapped_column(Float)
     odometer_km: Mapped[int] = mapped_column(Integer)
     full_tank: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class DiagnosticScan(Base):
+    """Scansione delle centraline fatta dal telefono: l'elenco arriva già validato dallo schema."""
+
+    __tablename__ = "diagnostic_scans"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), index=True)
+    started_at: Mapped[datetime] = mapped_column(index=True)
+    finished_at: Mapped[datetime]
+    voltage_v: Mapped[float | None] = mapped_column(Float)
+    ecus: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+
+
+class ClearEvent(Base):
+    """Tentativo di cancellazione degli errori di una centralina, riuscito o no."""
+
+    __tablename__ = "clear_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), index=True)
+    at: Mapped[datetime] = mapped_column(index=True)
+    ecu_address: Mapped[int] = mapped_column(Integer)
+    ecu_name: Mapped[str] = mapped_column(String(80))
+    protocol: Mapped[str | None] = mapped_column(String(3))
+    success: Mapped[bool] = mapped_column(Boolean)
+    message: Mapped[str] = mapped_column(String(200))
+    before: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    after: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+
+
+class Exploration(Base):
+    """Esplorazione dei dati raggiungibili via OBD, rapida o completa su una centralina."""
+
+    __tablename__ = "explorations"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    ecu_address: Mapped[int | None] = mapped_column(Integer)
+    started_at: Mapped[datetime] = mapped_column(index=True)
+    finished_at: Mapped[datetime | None]
+    next_identifier: Mapped[int | None] = mapped_column(Integer)
+    voltage_v: Mapped[float | None] = mapped_column(Float)
+    message: Mapped[str | None] = mapped_column(String(200))
+
+
+class ExplorationEntry(Base):
+    __tablename__ = "exploration_entries"
+
+    exploration_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("explorations.id", ondelete="CASCADE"), primary_key=True
+    )
+    ecu_address: Mapped[int] = mapped_column(Integer, primary_key=True)
+    service: Mapped[int] = mapped_column(Integer, primary_key=True)
+    identifier: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    raw: Mapped[str] = mapped_column(String(1024))
+    decoded: Mapped[str | None] = mapped_column(String(300))
 
 
 class AuditLog(Base):

@@ -25,7 +25,7 @@ async def clean_state() -> None:
     async with get_sessionmaker()() as session:
         await session.execute(
             text(
-                "TRUNCATE audit_log, fuel_logs, dtc_events, trip_stats, samples, trips, "
+                "TRUNCATE audit_log, exploration_entries, explorations, clear_events, diagnostic_scans, fuel_logs, dtc_events, trip_stats, samples, trips, "
                 "refresh_tokens, pairing_codes, devices CASCADE"
             )
         )

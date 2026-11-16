@@ -1,8 +1,9 @@
 import re
 import uuid
+from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 
 class ApiModel(BaseModel):
@@ -12,6 +13,16 @@ class ApiModel(BaseModel):
 class PairRequest(ApiModel):
     code: str = Field(min_length=12, max_length=20)
     device_name: str = Field(min_length=1, max_length=80)
+
+
+class WebLoginRequest(ApiModel):
+    code: str = Field(min_length=12, max_length=20)
+    device_name: str = Field(default="Browser", min_length=1, max_length=80)
+
+
+class WebSessionOut(ApiModel):
+    device_name: str
+    created_at: AwareDatetime
 
 
 class RefreshRequest(ApiModel):
@@ -127,6 +138,134 @@ class StatsSummary(ApiModel):
     trip_liters_per_100km: float | None
     real_liters_per_100km: float | None
     calibration_factor: float | None
+
+
+class SeriesPoint(ApiModel):
+    period: date
+    trips: int
+    distance_km: float
+    duration_s: int
+    max_kmh: float
+    average_kmh: float
+    fuel_l: float | None
+    liters_per_100km: float | None
+
+
+class DistributionBand(ApiModel):
+    label: str
+    samples: int
+
+
+class DrivingSlot(ApiModel):
+    weekday: int = Field(ge=1, le=7)
+    hour: int = Field(ge=0, le=23)
+    trips: int
+    distance_km: float
+
+
+class DistributionOut(ApiModel):
+    speed: list[DistributionBand]
+    rpm: list[DistributionBand]
+    slots: list[DrivingSlot]
+
+
+class TripSamplePoint(ApiModel):
+    ts: AwareDatetime
+    speed_kmh: float | None
+    rpm: float | None
+    coolant_c: float | None
+    load_pct: float | None
+    voltage_v: float | None
+    fuel_lph: float | None
+    altitude_m: float | None
+
+
+FaultCode = Annotated[str, Field(pattern=r"^[PCBU][0-9A-F]{4}$")]
+Protocol = Literal["UDS", "KWP"]
+
+
+class EcuFaultIn(ApiModel):
+    code: FaultCode
+    failure_type: int | None = Field(default=None, ge=0, le=255)
+    status: int = Field(ge=0, le=255)
+
+
+class EcuReportIn(ApiModel):
+    address: int = Field(ge=0, le=255)
+    name: str = Field(min_length=1, max_length=80)
+    protocol: Protocol | None = None
+    part_number: str | None = Field(default=None, max_length=40)
+    software: str | None = Field(default=None, max_length=40)
+    error: str | None = Field(default=None, max_length=200)
+    faults: list[EcuFaultIn] = Field(default_factory=list, max_length=255)
+
+
+class DiagnosticScanIn(ApiModel):
+    id: uuid.UUID
+    started_at: AwareDatetime
+    finished_at: AwareDatetime
+    voltage_v: float | None = Field(default=None, ge=0, le=36)
+    ecus: list[EcuReportIn] = Field(max_length=256)
+
+    @model_validator(mode="after")
+    def _finished_after_start(self) -> "DiagnosticScanIn":
+        if self.finished_at < self.started_at:
+            raise ValueError("La scansione finisce prima di iniziare")
+        return self
+
+
+class DiagnosticScanOut(DiagnosticScanIn):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class ClearEventIn(ApiModel):
+    id: uuid.UUID
+    at: AwareDatetime
+    ecu_address: int = Field(ge=0, le=255)
+    ecu_name: str = Field(min_length=1, max_length=80)
+    protocol: Protocol | None = None
+    success: bool
+    message: str = Field(min_length=1, max_length=200)
+    before: list[EcuFaultIn] = Field(max_length=255)
+    after: list[EcuFaultIn] | None = Field(default=None, max_length=255)
+
+
+class ClearEventOut(ClearEventIn):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class ExplorationIn(ApiModel):
+    kind: Literal["rapida", "completa"]
+    ecu_address: int | None = Field(default=None, ge=0, le=255)
+    started_at: AwareDatetime
+    finished_at: AwareDatetime | None = None
+    next_identifier: int | None = Field(default=None, ge=0, le=0x10000)
+    voltage_v: float | None = Field(default=None, ge=0, le=36)
+    message: str | None = Field(default=None, max_length=200)
+
+
+class ExplorationOut(ExplorationIn):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    id: uuid.UUID
+    entries: int = 0
+
+
+class ExplorationEntryIn(ApiModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    ecu_address: int = Field(ge=0, le=255)
+    # Solo servizi di lettura: OBD 01, 02, 06, 09, KWP2000 1A e 21, UDS 22.
+    service: Literal[0x01, 0x02, 0x06, 0x09, 0x1A, 0x21, 0x22]
+    identifier: int = Field(ge=0, le=0xFFFF)
+    # Il nome lo decide l'app, così sito e telefono mostrano le stesse descrizioni.
+    name: str = Field(min_length=1, max_length=100)
+    raw: str = Field(max_length=1024, pattern=r"^(?:[0-9A-F]{2})*$")
+    decoded: str | None = Field(default=None, max_length=300)
+
+
+class ExplorationEntryBatch(ApiModel):
+    entries: list[ExplorationEntryIn] = Field(min_length=1, max_length=1000)
 
 
 class DeleteDataRequest(ApiModel):

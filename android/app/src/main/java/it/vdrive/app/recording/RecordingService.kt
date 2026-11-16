@@ -5,10 +5,8 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothSocket
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -19,6 +17,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import it.vdrive.app.AppStore
+import it.vdrive.app.MainActivity
 import it.vdrive.app.ObdCodec
 import it.vdrive.app.data.FaultEntity
 import it.vdrive.app.data.SampleEntity
@@ -51,6 +50,11 @@ class RecordingService : Service() {
         val manual = intent?.getBooleanExtra(EXTRA_MANUAL, false) == true
         val gpsAllowed = canUseGps(manual)
         if (!enterForeground(gpsAllowed)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (AdapterLink.diagnosticsActive.get()) {
+            log("Registrazione non avviata: diagnosi in corso")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -94,6 +98,14 @@ class RecordingService : Service() {
     private fun hasPermission(permission: String) =
         checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
+    /** Toccando la notifica si apre l'app sulla pagina Live, anche se era già aperta altrove. */
+    private fun openLive(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_LIVE)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
     private fun enterForeground(gpsAllowed: Boolean): Boolean {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Registrazione viaggi", NotificationManager.IMPORTANCE_LOW),
@@ -102,6 +114,7 @@ class RecordingService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("VDrive")
             .setContentText("Registrazione del viaggio attiva")
+            .setContentIntent(openLive())
             .setOngoing(true)
             .build()
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
@@ -147,7 +160,8 @@ class RecordingService : Service() {
         move(RecorderEvent.CarConnected)
         while (!stopRequested.get()) {
             val reconnecting = state == RecorderState.Reconnecting
-            val socket = connect(if (reconnecting) RECONNECT_WINDOW_MS else CONNECT_WINDOW_MS)
+            val window = if (reconnecting) RECONNECT_WINDOW_MS else CONNECT_WINDOW_MS
+            val socket = AdapterLink.connect(this, window, CONNECT_RETRY_MS, stopRequested::get)
             if (socket == null) {
                 log("vLinker non raggiunto")
                 move(RecorderEvent.AdapterUnavailable)
@@ -167,48 +181,6 @@ class RecordingService : Service() {
             }
         }
         move(RecorderEvent.StopRequested)
-    }
-
-    private fun adapterCandidates(): List<BluetoothDevice> {
-        val adapter = getSystemService(BluetoothManager::class.java).adapter
-        if (adapter == null || !adapter.isEnabled) return emptyList()
-        val address = AppStore.adapterAddress(this)
-        val name = AppStore.adapterName(this)
-        return adapter.bondedDevices
-            .filter { it.address == address || (name != null && it.name == name) }
-            .sortedByDescending { it.address == address }
-    }
-
-    private fun connect(windowMs: Long): BluetoothSocket? {
-        val deadline = SystemClock.elapsedRealtime() + windowMs
-        var attempt = 0
-        while (!stopRequested.get() && SystemClock.elapsedRealtime() < deadline) {
-            attempt++
-            for (device in adapterCandidates()) {
-                val socket = open(device, attempt)
-                if (socket != null) return socket
-            }
-            SystemClock.sleep(CONNECT_RETRY_MS)
-        }
-        return null
-    }
-
-    private fun open(device: BluetoothDevice, attempt: Int): BluetoothSocket? {
-        val startedAt = SystemClock.elapsedRealtime()
-        var socket: BluetoothSocket? = null
-        return try {
-            socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-            socket.connect()
-            log("vLinker connesso in ${SystemClock.elapsedRealtime() - startedAt} ms, tentativo $attempt")
-            socket
-        } catch (error: IOException) {
-            log("vLinker: tentativo $attempt fallito")
-            try {
-                socket?.close()
-            } catch (_: IOException) {
-            }
-            null
-        }
     }
 
     private fun prepare(connection: ElmConnection) {
@@ -369,7 +341,6 @@ class RecordingService : Service() {
         const val EXTRA_MANUAL = "manual"
         private const val CHANNEL_ID = "recording"
         private const val NOTIFICATION_ID = 1
-        private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         private const val CONNECT_WINDOW_MS = 180_000L
         private const val RECONNECT_WINDOW_MS = 60_000L
         private const val CONNECT_RETRY_MS = 5_000L
@@ -391,5 +362,7 @@ class RecordingService : Service() {
         fun requestStop() {
             stopRequested.set(true)
         }
+
+        fun isRunning(): Boolean = running.get()
     }
 }

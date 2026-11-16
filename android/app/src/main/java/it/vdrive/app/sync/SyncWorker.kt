@@ -22,7 +22,8 @@ object SyncScheduler {
 
     fun syncNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("sync-now", ExistingWorkPolicy.KEEP, request)
+        // Una richiesta durante un invio in corso viene accodata, non scartata.
+        WorkManager.getInstance(context).enqueueUniqueWork("sync-now", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
     fun schedulePeriodic(context: Context) {
@@ -79,6 +80,27 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             } else {
                 api.uploadFuel(entry)
                 records.markFuelSynced(entry.id)
+            }
+        }
+        // Per ultima: un server non ancora aggiornato risponde 404 e non deve bloccare il resto.
+        val diagnostics = database.diagnostics()
+        for (scan in diagnostics.unsyncedScans()) {
+            api.uploadScan(scan)
+            diagnostics.markScanSynced(scan.id)
+        }
+        for (event in diagnostics.unsyncedClears()) {
+            api.uploadClear(event)
+            diagnostics.markClearSynced(event.id)
+        }
+        val explorations = database.explorations()
+        for (exploration in explorations.needingSync()) {
+            api.uploadExploration(exploration)
+            explorations.markSynced(exploration.id, exploration.finishedAt, exploration.nextIdentifier, exploration.message)
+            while (true) {
+                val batch = explorations.unsyncedEntries(exploration.id, BATCH_SIZE)
+                if (batch.isEmpty()) break
+                api.uploadExplorationEntries(exploration.id, batch)
+                explorations.saveEntries(batch.map { it.copy(synced = true) })
             }
         }
     }

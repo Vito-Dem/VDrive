@@ -14,6 +14,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "trips", indices = [Index("startedAt")])
@@ -87,6 +89,57 @@ data class ZoneEntity(
     val lat: Double,
     val lon: Double,
     val radiusM: Double,
+)
+
+/** Risultato di una scansione delle centraline: l'elenco è salvato come JSON, come lo riceve il server. */
+@Entity(tableName = "diagnostic_scans", indices = [Index("startedAt")])
+data class DiagnosticScanEntity(
+    @PrimaryKey val id: String,
+    val startedAt: Long,
+    val finishedAt: Long,
+    val voltageV: Double?,
+    val ecusJson: String,
+    val synced: Boolean = false,
+)
+
+/** Ogni tentativo di cancellazione resta registrato, riuscito o no. */
+@Entity(tableName = "clear_events", indices = [Index("at")])
+data class ClearEventEntity(
+    @PrimaryKey val id: String,
+    val at: Long,
+    val ecuAddress: Int,
+    val ecuName: String,
+    val protocol: String?,
+    val success: Boolean,
+    val message: String,
+    val beforeJson: String,
+    val afterJson: String?,
+    val synced: Boolean = false,
+)
+
+/** Esplorazione dei dati raggiungibili: rapida (tutte le centraline) o completa (una centralina). */
+@Entity(tableName = "explorations", indices = [Index("startedAt")])
+data class ExplorationEntity(
+    @PrimaryKey val id: String,
+    val kind: String,
+    val ecuAddress: Int?,
+    val startedAt: Long,
+    val finishedAt: Long?,
+    val nextIdentifier: Int?,
+    val voltageV: Double?,
+    val message: String?,
+    val synced: Boolean = false,
+)
+
+@Entity(tableName = "exploration_entries", primaryKeys = ["explorationId", "ecuAddress", "service", "identifier"])
+data class ExplorationEntryEntity(
+    val explorationId: String,
+    val ecuAddress: Int,
+    val service: Int,
+    val identifier: Int,
+    val raw: String,
+    val decoded: String?,
+    val synced: Boolean = false,
 )
 
 @Dao
@@ -206,22 +259,135 @@ interface RecordsDao {
     }
 }
 
+@Dao
+interface DiagnosticsDao {
+    @Query("SELECT * FROM diagnostic_scans ORDER BY startedAt DESC LIMIT 1")
+    fun observeLatestScan(): Flow<DiagnosticScanEntity?>
+
+    @Query("SELECT * FROM diagnostic_scans ORDER BY startedAt DESC LIMIT 20")
+    fun observeScans(): Flow<List<DiagnosticScanEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertScan(scan: DiagnosticScanEntity)
+
+    @Query("SELECT * FROM diagnostic_scans WHERE synced = 0 ORDER BY startedAt")
+    fun unsyncedScans(): List<DiagnosticScanEntity>
+
+    @Query("UPDATE diagnostic_scans SET synced = 1 WHERE id = :id")
+    fun markScanSynced(id: String)
+
+    @Query("SELECT * FROM clear_events ORDER BY at DESC LIMIT 50")
+    fun observeClears(): Flow<List<ClearEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertClear(event: ClearEventEntity)
+
+    @Query("SELECT * FROM clear_events WHERE synced = 0 ORDER BY at")
+    fun unsyncedClears(): List<ClearEventEntity>
+
+    @Query("UPDATE clear_events SET synced = 1 WHERE id = :id")
+    fun markClearSynced(id: String)
+}
+
+@Dao
+interface ExplorationDao {
+    @Query("SELECT * FROM explorations ORDER BY startedAt DESC LIMIT 30")
+    fun observeExplorations(): Flow<List<ExplorationEntity>>
+
+    @Query("SELECT * FROM explorations WHERE id = :id")
+    fun find(id: String): ExplorationEntity?
+
+    @Upsert
+    fun save(exploration: ExplorationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertEntries(entries: List<ExplorationEntryEntity>)
+
+    @Query("SELECT * FROM exploration_entries WHERE explorationId = :id ORDER BY ecuAddress, service, identifier")
+    fun entries(id: String): List<ExplorationEntryEntity>
+
+    @Query("SELECT * FROM exploration_entries WHERE explorationId = :id ORDER BY ecuAddress, service, identifier")
+    fun observeEntries(id: String): Flow<List<ExplorationEntryEntity>>
+
+    @Query(
+        "SELECT * FROM explorations WHERE synced = 0 OR id IN " +
+            "(SELECT DISTINCT explorationId FROM exploration_entries WHERE synced = 0) ORDER BY startedAt",
+    )
+    fun needingSync(): List<ExplorationEntity>
+
+    /** Solo se la riga è ancora quella inviata: un aggiornamento nel frattempo resta da inviare. */
+    @Query(
+        "UPDATE explorations SET synced = 1 WHERE id = :id AND synced = 0 AND finishedAt IS :finishedAt " +
+            "AND nextIdentifier IS :nextIdentifier AND message IS :message",
+    )
+    fun markSynced(id: String, finishedAt: Long?, nextIdentifier: Int?, message: String?)
+
+    @Query("SELECT * FROM exploration_entries WHERE explorationId = :id AND synced = 0 LIMIT :limit")
+    fun unsyncedEntries(id: String, limit: Int): List<ExplorationEntryEntity>
+
+    @Upsert
+    fun saveEntries(entries: List<ExplorationEntryEntity>)
+}
+
 @Database(
-    entities = [TripEntity::class, SampleEntity::class, FaultEntity::class, FuelEntity::class, ZoneEntity::class],
-    version = 1,
+    entities = [
+        TripEntity::class, SampleEntity::class, FaultEntity::class, FuelEntity::class, ZoneEntity::class,
+        DiagnosticScanEntity::class, ClearEventEntity::class, ExplorationEntity::class, ExplorationEntryEntity::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 abstract class VDriveDatabase : RoomDatabase() {
     abstract fun trips(): TripDao
     abstract fun records(): RecordsDao
+    abstract fun diagnostics(): DiagnosticsDao
+    abstract fun explorations(): ExplorationDao
 
     companion object {
         @Volatile private var instance: VDriveDatabase? = null
 
         fun get(context: Context): VDriveDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, VDriveDatabase::class.java, "vdrive.db")
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
                 .also { instance = it }
         }
+    }
+}
+
+/** Versione 2: scansioni delle centraline e cancellazioni. Le tabelle esistenti non cambiano. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `diagnostic_scans` (`id` TEXT NOT NULL, `startedAt` INTEGER NOT NULL, " +
+                "`finishedAt` INTEGER NOT NULL, `voltageV` REAL, `ecusJson` TEXT NOT NULL, " +
+                "`synced` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_diagnostic_scans_startedAt` ON `diagnostic_scans` (`startedAt`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `clear_events` (`id` TEXT NOT NULL, `at` INTEGER NOT NULL, " +
+                "`ecuAddress` INTEGER NOT NULL, `ecuName` TEXT NOT NULL, `protocol` TEXT, `success` INTEGER NOT NULL, " +
+                "`message` TEXT NOT NULL, `beforeJson` TEXT NOT NULL, `afterJson` TEXT, " +
+                "`synced` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_clear_events_at` ON `clear_events` (`at`)")
+    }
+}
+
+/** Versione 3: esplorazioni dei dati raggiungibili via OBD. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `explorations` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                "`ecuAddress` INTEGER, `startedAt` INTEGER NOT NULL, `finishedAt` INTEGER, `nextIdentifier` INTEGER, " +
+                "`voltageV` REAL, `message` TEXT, `synced` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_explorations_startedAt` ON `explorations` (`startedAt`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `exploration_entries` (`explorationId` TEXT NOT NULL, " +
+                "`ecuAddress` INTEGER NOT NULL, `service` INTEGER NOT NULL, `identifier` INTEGER NOT NULL, " +
+                "`raw` TEXT NOT NULL, `decoded` TEXT, `synced` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`explorationId`, `ecuAddress`, `service`, `identifier`))",
+        )
     }
 }

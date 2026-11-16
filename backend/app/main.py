@@ -1,18 +1,36 @@
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException, status
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import get_settings
 from app.deps import Session
-from app.routes import auth, records, trips
+from app.routes import auth, diagnostics, insights, records, trips, web
+
+WEB_DIR = Path(__file__).parent / "web"
+# La mappa scarica stile, tile e caratteri da OpenFreeMap, come l'app Android.
+MAP_ORIGIN = b"https://tiles.openfreemap.org"
 
 SECURITY_HEADERS = [
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"no-referrer"),
+    (b"strict-transport-security", b"max-age=31536000"),
+]
+API_HEADERS = [
     (b"cache-control", b"no-store"),
     (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),
-    (b"strict-transport-security", b"max-age=31536000"),
+]
+WEB_HEADERS = [
+    (b"cache-control", b"no-cache"),
+    (
+        b"content-security-policy",
+        b"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+        b"connect-src 'self' " + MAP_ORIGIN + b"; worker-src blob:; object-src 'none'; "
+        b"base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    ),
 ]
 
 
@@ -21,9 +39,13 @@ class SecurityHeaders:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = scope.get("path", "")
+        is_api = path.startswith("/v1/") or path == "/healthz"
+        extra = SECURITY_HEADERS + (API_HEADERS if is_api else WEB_HEADERS)
+
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
-                message.setdefault("headers", []).extend(SECURITY_HEADERS)
+                message.setdefault("headers", []).extend(extra)
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -97,6 +119,9 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(trips.router)
     app.include_router(records.router)
+    app.include_router(insights.router)
+    app.include_router(diagnostics.router)
+    app.include_router(web.router)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz(session: Session) -> dict[str, str]:
@@ -106,6 +131,8 @@ def create_app() -> FastAPI:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Database non disponibile") from error
         return {"status": "ok"}
 
+    # Montato per ultimo: le rotte dell'API hanno la precedenza sui file del sito.
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
     return app
 
 

@@ -39,6 +39,10 @@ def _speed(sample: SampleLike) -> float | None:
 
 
 def _fuel_rate(sample: SampleLike) -> tuple[float | None, bool]:
+    if sample.rpm is not None and sample.rpm <= 0:
+        # Motore spento, per esempio con lo Start&Stop: sulla Giulietta il debimetro segna
+        # valori senza senso (circa 179 g/s), ma il consumo è zero: l'intervallo non conta.
+        return None, False
     if sample.fuel_lph is not None:
         return sample.fuel_lph, False
     if sample.maf_gs is not None:
