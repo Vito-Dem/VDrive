@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -19,6 +20,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import it.vdrive.app.AppStore
+import it.vdrive.app.MainActivity
 import it.vdrive.app.ObdCodec
 import it.vdrive.app.data.FaultEntity
 import it.vdrive.app.data.SampleEntity
@@ -94,6 +96,14 @@ class RecordingService : Service() {
     private fun hasPermission(permission: String) =
         checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
+    /** Toccando la notifica si apre l'app sulla pagina Live, anche se era già aperta altrove. */
+    private fun openLive(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_LIVE)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
     private fun enterForeground(gpsAllowed: Boolean): Boolean {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Registrazione viaggi", NotificationManager.IMPORTANCE_LOW),
@@ -102,6 +112,7 @@ class RecordingService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("VDrive")
             .setContentText("Registrazione del viaggio attiva")
+            .setContentIntent(openLive())
             .setOngoing(true)
             .build()
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE

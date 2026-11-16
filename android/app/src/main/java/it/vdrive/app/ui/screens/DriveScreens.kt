@@ -13,11 +13,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -118,6 +120,12 @@ fun HomeScreen(onOpenTrip: (String) -> Unit, onOpenDiagnostics: () -> Unit) {
 @Composable
 fun LiveScreen() {
     val live by LiveState.data.collectAsStateWithLifecycle()
+    // In auto lo schermo resta acceso finché la pagina Live è aperta, poi torna al comportamento normale.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
     ScreenColumn("Live") {
         LivePanel(live)
     }
