@@ -258,6 +258,8 @@ class ExplorationEntryIn(ApiModel):
     # Solo servizi di lettura: OBD 01, 02, 06, 09, KWP2000 1A e 21, UDS 22.
     service: Literal[0x01, 0x02, 0x06, 0x09, 0x1A, 0x21, 0x22]
     identifier: int = Field(ge=0, le=0xFFFF)
+    # Il nome lo decide l'app, così sito e telefono mostrano le stesse descrizioni.
+    name: str = Field(min_length=1, max_length=100)
     raw: str = Field(max_length=1024, pattern=r"^(?:[0-9A-F]{2})*$")
     decoded: str | None = Field(default=None, max_length=300)
 

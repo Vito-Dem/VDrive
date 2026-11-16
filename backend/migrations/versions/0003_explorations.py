@@ -39,6 +39,7 @@ def upgrade() -> None:
         sa.Column("ecu_address", sa.Integer(), primary_key=True),
         sa.Column("service", sa.Integer(), primary_key=True),
         sa.Column("identifier", sa.Integer(), primary_key=True),
+        sa.Column("name", sa.String(100), nullable=False),
         sa.Column("raw", sa.String(1024), nullable=False),
         sa.Column("decoded", sa.String(300)),
     )

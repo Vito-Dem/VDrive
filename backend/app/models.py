@@ -171,6 +171,7 @@ class ExplorationEntry(Base):
     ecu_address: Mapped[int] = mapped_column(Integer, primary_key=True)
     service: Mapped[int] = mapped_column(Integer, primary_key=True)
     identifier: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
     raw: Mapped[str] = mapped_column(String(1024))
     decoded: Mapped[str | None] = mapped_column(String(300))
 

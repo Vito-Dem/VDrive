@@ -15,7 +15,14 @@ def header(**changes: object) -> dict:
 
 
 def entry(**changes: object) -> dict:
-    body = {"ecu_address": 0x10, "service": 0x01, "identifier": 0x0C, "raw": "1AF8", "decoded": "1726 giri/min"}
+    body = {
+        "ecu_address": 0x10,
+        "service": 0x01,
+        "identifier": 0x0C,
+        "name": "Giri motore",
+        "raw": "1AF8",
+        "decoded": "1726 giri/min",
+    }
     body.update(changes)
     return body
 
@@ -25,7 +32,7 @@ async def test_exploration_is_created_updated_and_filled(client: httpx.AsyncClie
     url = f"/v1/diagnostics/explorations/{exploration_id}"
     assert (await client.put(url, headers=auth, json=header())).status_code == 200
 
-    batch = {"entries": [entry(), entry(service=0x22, identifier=0xF187, raw="3531393335323834", decoded="51935284")]}
+    batch = {"entries": [entry(), entry(service=0x22, identifier=0xF187, name="Codice ricambio", raw="3531393335323834", decoded="51935284")]}
     first = await client.post(f"{url}/entries", headers=auth, json=batch)
     again = await client.post(f"{url}/entries", headers=auth, json=batch)
     assert first.json() == {"received": 2, "stored": 2}
@@ -50,7 +57,7 @@ async def test_only_read_services_and_hex_values_are_accepted(client: httpx.Asyn
     exploration_id = str(uuid.uuid4())
     url = f"/v1/diagnostics/explorations/{exploration_id}"
     await client.put(url, headers=auth, json=header())
-    for bad in (entry(service=0x2E), entry(raw="1AF"), entry(raw="zz"), entry(identifier=0x10000), entry(raw="AA" * 513)):
+    for bad in (entry(service=0x2E), entry(raw="1AF"), entry(raw="zz"), entry(identifier=0x10000), entry(raw="AA" * 513), entry(name="")):
         response = await client.post(f"{url}/entries", headers=auth, json={"entries": [bad]})
         assert response.status_code == 422, bad
     assert (await client.put(url, headers=auth, json=header(kind="altro"))).status_code == 422

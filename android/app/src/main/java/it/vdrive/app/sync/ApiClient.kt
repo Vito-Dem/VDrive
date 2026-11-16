@@ -2,6 +2,7 @@ package it.vdrive.app.sync
 
 import android.content.Context
 import android.os.Build
+import it.vdrive.app.ExploreCodec
 import it.vdrive.app.data.ClearEventEntity
 import it.vdrive.app.data.DiagnosticScanEntity
 import it.vdrive.app.data.ExplorationEntity
@@ -130,6 +131,7 @@ class ApiClient(context: Context) {
                     .put("ecu_address", it.ecuAddress)
                     .put("service", it.service)
                     .put("identifier", it.identifier)
+                    .put("name", ExploreCodec.name(it.service, it.identifier))
                     .put("raw", it.raw)
                     .put("decoded", it.decoded ?: JSONObject.NULL),
             )

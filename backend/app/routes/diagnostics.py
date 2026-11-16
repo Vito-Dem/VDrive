@@ -106,7 +106,11 @@ async def add_exploration_entries(
     result = await session.execute(
         statement.on_conflict_do_update(
             index_elements=["exploration_id", "ecu_address", "service", "identifier"],
-            set_={"raw": statement.excluded.raw, "decoded": statement.excluded.decoded},
+            set_={
+                "name": statement.excluded.name,
+                "raw": statement.excluded.raw,
+                "decoded": statement.excluded.decoded,
+            },
         ).returning(ExplorationEntry.identifier)
     )
     stored = len(result.all())

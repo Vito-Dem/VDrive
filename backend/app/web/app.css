@@ -271,6 +271,33 @@ tr.clickable:hover td, tr.clickable:focus td { background: var(--surface-high); 
 .loading { color: var(--text-secondary); padding: 48px 0; text-align: center; }
 .error-box { color: var(--accent-text); background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); padding: 16px; }
 
+/* ---------- dati OBD ---------- */
+
+.pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-bottom: 16px; }
+.pickers label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); min-width: 0; }
+.pickers .small { grid-column: 1 / -1; margin: 0; font-size: 13px; }
+.select, .search {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+}
+.select:focus, .search:focus { border-color: var(--series-1); outline: none; }
+.data-filters { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.data-filters .chip { background: transparent; cursor: pointer; }
+.search-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.search-row .search { flex: 1; min-width: 220px; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 14px; white-space: nowrap; }
+.data-table td { white-space: normal; vertical-align: top; }
+.data-table td.raw { word-break: break-all; color: var(--text-secondary); font-size: 12px; max-width: 280px; }
+.data-table tr.changed td { background: rgba(57, 135, 229, 0.12); }
+.warning-text { color: var(--warning); }
+.table-wrap + .ghost { margin-top: 12px; }
+
 /* ---------- schermi piccoli ---------- */
 
 @media (max-width: 820px) {
@@ -284,6 +311,7 @@ tr.clickable:hover td, tr.clickable:focus td { background: var(--surface-high); 
   .tile-value { font-size: 22px; }
   .map { height: 320px; }
   .hbar-row { grid-template-columns: 96px 1fr 44px; }
+  .pickers { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (forced-colors: active) {
