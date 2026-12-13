@@ -4,7 +4,7 @@
 
 VDrive ora è un'app di prova in un solo repo: compila e passa i test OBD, ma ha un'interfaccia minima e non è provata su auto. L'obiettivo è trasformarla in un'app personale per la Giulietta, curata e affidabile, con statistiche, errori, percorsi GPS su OpenStreetMap e backend su server proprio.
 
-Scelte confermate: **utente singolo**, **server proprio**, **stile sportivo scuro**, **registrazione offline con sincronizzazione**, app Android con Kotlin e backend FastAPI nello stesso repo.
+Scelte confermate: **più utenti con dati separati** (all'inizio utente singolo), **server proprio**, **stile sportivo scuro**, **registrazione offline con sincronizzazione**, app Android con Kotlin e backend FastAPI nello stesso repo.
 
 ## Struttura del repo
 
@@ -52,12 +52,12 @@ Build separate su GitHub Actions: l'APK parte solo per modifiche ad `android/`, 
 
 **Stack:** FastAPI, SQLAlchemy async, Alembic, Pydantic, PostgreSQL con PostGIS, Docker Compose, Caddy per HTTPS.
 
-**Dati:** `devices`, `vehicles`, `trips`, `samples`, `dtc_events`, `fuel_logs`, `trip_stats`, `audit_log`. Per un solo utente basta PostgreSQL normale con indici adatti; niente microservizi o code esterne.
+**Dati:** `users`, `devices`, `vehicles`, `trips`, `samples`, `dtc_events`, `fuel_logs`, `trip_stats`, `audit_log`. Per pochi utenti basta PostgreSQL normale con indici adatti; niente microservizi o code esterne.
 
 **API `/v1`:** mantiene gli endpoint già definiti per viaggi, campioni, errori, rifornimenti e statistiche, più abbinamento dispositivo, esportazione e cancellazione. Upload idempotenti con UUID e `ON CONFLICT DO NOTHING`, limiti di dimensione e validazione stretta di tutti i valori.
 
 **Sicurezza**
-- Abbinamento telefono con codice monouso generato da comando sul server, valido pochi minuti.
+- Accesso di app e sito con nome utente e password; gli utenti li crea un amministratore.
 - Access token da 15 minuti, refresh token a rotazione salvato solo come hash, con rilevamento riuso e revoca del dispositivo.
 - Nessuna registrazione pubblica, documentazione API disattivata in produzione.
 - HTTPS con redirect e HSTS, rate limit, header di sicurezza, CORS disattivato.

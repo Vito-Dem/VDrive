@@ -1,13 +1,15 @@
 import { AuthError, api } from './api.js';
 import { hideTooltip } from './charts.js';
 import { clear, h } from './dom.js';
+import { accountPage } from './pages/account.js';
 import { dataPage } from './pages/data.js';
 import { faultsPage } from './pages/faults.js';
 import { fuelPage } from './pages/fuel.js';
 import { overviewPage } from './pages/overview.js';
 import { tripPage } from './pages/trip.js';
 import { tripsPage } from './pages/trips.js';
-import { errorBox, loading } from './ui.js';
+import { usersPage } from './pages/users.js';
+import { errorBox, field, loading } from './ui.js';
 
 const root = document.getElementById('app');
 const NAV = [
@@ -32,6 +34,8 @@ function resolve(path, params) {
     '/errori': { title: 'Errori', load: faultsPage },
     '/dati': { title: 'Dati OBD', load: () => dataPage(params) },
     '/rifornimenti': { title: 'Rifornimenti', load: fuelPage },
+    '/account': { title: 'Account', load: () => accountPage(session, render) },
+    ...(session.is_admin ? { '/utenti': { title: 'Utenti', load: () => usersPage(session, render) } } : {}),
   };
   return { section: path, ...(routes[path] ?? routes['/']) };
 }
@@ -39,16 +43,20 @@ function resolve(path, params) {
 /* ---------- accesso ---------- */
 
 function loginView(message) {
-  const input = h('input', {
-    id: 'code',
-    name: 'code',
-    autocomplete: 'one-time-code',
-    autocapitalize: 'characters',
+  const username = field('Nome utente', {
+    name: 'username',
+    autocomplete: 'username',
+    autocapitalize: 'none',
     spellcheck: 'false',
-    placeholder: 'ABCD-EFGH-JKLM',
     required: true,
-    minlength: 12,
-    maxlength: 20,
+    maxlength: 60,
+  });
+  const password = field('Password', {
+    name: 'password',
+    type: 'password',
+    autocomplete: 'current-password',
+    required: true,
+    maxlength: 128,
   });
   const feedback = h('p', { class: 'form-error', role: 'alert' }, message ?? '');
   const submit = h('button', { type: 'submit', class: 'primary' }, 'Accedi');
@@ -57,29 +65,29 @@ function loginView(message) {
     { class: 'login-card' },
     h('img', { src: 'icon.webp', alt: '', class: 'login-logo', width: 72, height: 72 }),
     h('h1', {}, 'VDrive'),
-    h('p', { class: 'muted' }, 'Statistiche della tua auto. Per entrare serve un codice di abbinamento, lo stesso usato per il telefono.'),
-    h('label', { for: 'code' }, 'Codice di abbinamento'),
-    input,
+    h('p', { class: 'muted' }, 'Statistiche della tua auto. Usa lo stesso account dell’app.'),
+    username.nodes,
+    password.nodes,
     feedback,
     submit,
-    h('p', { class: 'hint' }, 'Sul PC del server avvia deploy\\Nuovo-Codice.cmd: il codice vale 10 minuti e una sola volta.'),
+    h('p', { class: 'hint' }, 'Non hai un account o hai dimenticato la password? Chiedi all’amministratore.'),
   );
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     submit.disabled = true;
     feedback.textContent = '';
     try {
-      await api('/web/login', { method: 'POST', body: { code: input.value.trim(), device_name: browserName() } });
+      await api('/web/login', { method: 'POST', body: { username: username.input.value, password: password.input.value, device_name: browserName() } });
       start();
     } catch (error) {
-      feedback.textContent = error instanceof AuthError ? 'Codice non valido o scaduto.' : error.message;
+      feedback.textContent = error instanceof AuthError ? 'Nome utente o password non validi.' : error.message;
       submit.disabled = false;
-      input.select();
+      password.input.select();
     }
   });
   document.title = 'Accedi · VDrive';
   clear(root).append(h('main', { class: 'login' }, form));
-  input.focus();
+  username.input.focus();
 }
 
 function browserName() {
@@ -92,10 +100,13 @@ function browserName() {
 /* ---------- struttura ---------- */
 
 let main;
+let session;
 let navLinks = [];
 
 function shell(sessionInfo) {
-  navLinks = NAV.map((item) => h('a', { href: `#${item.path}`, 'data-path': item.path }, item.label));
+  session = sessionInfo;
+  const sections = session.is_admin ? [...NAV, { path: '/utenti', label: 'Utenti' }] : NAV;
+  navLinks = sections.map((item) => h('a', { href: `#${item.path}`, 'data-path': item.path }, item.label));
   const logout = h('button', { class: 'ghost small', type: 'button' }, 'Esci');
   logout.addEventListener('click', async () => {
     logout.disabled = true;
@@ -109,7 +120,7 @@ function shell(sessionInfo) {
         return;
       }
     }
-    loginView('Sei uscito. Per rientrare serve un nuovo codice.');
+    loginView('Sei uscito.');
   });
   main = h('main', { class: 'content', id: 'main', tabindex: '-1' });
   clear(root).append(
@@ -121,12 +132,13 @@ function shell(sessionInfo) {
       h(
         'div',
         { class: 'topbar-actions' },
-        h('a', { class: 'ghost small', href: '/v1/export', download: 'vdrive-dati.json', title: 'Scarica tutti i dati del server in JSON' }, 'Esporta'),
+        h('a', { class: 'ghost small', href: '/v1/export', download: 'vdrive-dati.json', title: 'Scarica tutti i tuoi dati in JSON' }, 'Esporta'),
+        h('a', { class: 'ghost small', href: '#/account' }, 'Account'),
         logout,
       ),
     ),
     main,
-    h('footer', { class: 'footer' }, `Sessione: ${sessionInfo.device_name}`),
+    h('footer', { class: 'footer' }, `${session.username} · ${session.device_name}`),
   );
 }
 
@@ -146,7 +158,7 @@ async function render() {
     clear(main).append(...[content].flat());
     window.scrollTo(0, 0);
   } catch (error) {
-    if (error instanceof AuthError) return loginView('La sessione è scaduta: inserisci un nuovo codice.');
+    if (error instanceof AuthError) return loginView('La sessione è scaduta: accedi di nuovo.');
     if (token === renderToken) clear(main).append(errorBox(error));
   }
 }

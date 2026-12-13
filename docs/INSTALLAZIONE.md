@@ -37,19 +37,24 @@ sudo ufw enable
 
 Docker pubblica solo le porte 80 e 443. Database e API restano su una rete interna.
 
-## Abbinare il telefono
+## Utenti
 
-Sul server:
+Crea il primo amministratore sul server:
 
 ```sh
-docker compose exec api python -m app.cli pair-code
+docker compose exec api python -m app.cli admin NOME_UTENTE
 ```
 
-Il codice vale 10 minuti e una sola volta. In VDrive apri **Altro → Impostazioni → Server** e inserisci `https://api.tuodominio.it` e il codice.
+Il comando chiede la password, di almeno 10 caratteri. Ripetilo con lo stesso nome per reimpostarla se la dimentichi.
+
+Gli altri utenti si creano dal sito, nella pagina **Utenti**. In VDrive apri **Altro → Impostazioni → Server** e accedi a `https://api.tuodominio.it`.
 
 ## Dispositivi
 
+Ognuno scollega i propri dispositivi dalla pagina **Account** del sito. Dal server:
+
 ```sh
+docker compose exec api python -m app.cli users
 docker compose exec api python -m app.cli devices
 docker compose exec api python -m app.cli revoke ID_DISPOSITIVO
 ```

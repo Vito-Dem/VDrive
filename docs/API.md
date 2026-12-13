@@ -1,10 +1,12 @@
 # API
 
-Base: `https://server/v1`. Tutte le richieste, tranne `/auth/pair`, `/auth/refresh` e `/web/login`, richiedono `Authorization: Bearer TOKEN`. Le richieste GET accettano anche il cookie di sessione del sito web.
+Base: `https://server/v1`. Tutte le richieste, tranne `/auth/login`, `/auth/refresh` e `/web/login`, richiedono `Authorization: Bearer TOKEN`. Le richieste GET accettano anche il cookie di sessione del sito web. Le rotte `/web/...` accettano solo il cookie e, per le modifiche, solo richieste partite dal sito.
+
+Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri risultano inesistenti (404).
 
 | Metodo | Percorso | Scopo |
 |---|---|---|
-| POST | `/auth/pair` | Abbina un dispositivo con un codice monouso |
+| POST | `/auth/login` | Accesso dell'app con nome utente e password |
 | POST | `/auth/refresh` | Rinnova la sessione |
 | POST | `/auth/revoke` | Revoca il dispositivo corrente |
 | POST | `/trips` | Crea un viaggio, in modo idempotente |
@@ -25,10 +27,16 @@ Base: `https://server/v1`. Tutte le richieste, tranne `/auth/pair`, `/auth/refre
 | GET | `/stats/series?from=&to=&bucket=&tz=` | Totali per giorno, settimana o mese, nel fuso indicato (predefinito `Europe/Rome`) |
 | GET | `/stats/distribution?from=&to=&tz=` | Tempo per fascia di velocità e di giri, viaggi per giorno e ora |
 | GET | `/trips/{id}/samples?points=` | Serie temporali del viaggio per i grafici, senza coordinate |
-| POST | `/web/login` | Accesso del sito con codice monouso: imposta il cookie |
+| POST | `/web/login` | Accesso del sito con nome utente e password: imposta il cookie |
 | GET | `/web/session` | Sessione corrente del sito |
 | POST | `/web/logout` | Revoca la sessione del sito |
-| GET | `/export` | Esporta i dati del server |
-| DELETE | `/data` | Cancella i dati, con conferma `CANCELLA TUTTO` |
+| POST | `/web/password` | Cambia la propria password e scollega gli altri dispositivi |
+| GET | `/web/devices` | Elenca i propri dispositivi |
+| POST | `/web/devices/{id}/revoke` | Scollega un dispositivo; gli amministratori anche quelli degli altri |
+| GET/POST | `/web/users` | Elenca o crea gli utenti (amministratori) |
+| POST | `/web/users/{id}/password` | Reimposta la password e scollega i dispositivi (amministratori) |
+| PUT | `/web/users/{id}/status` | Disattiva o riattiva un utente (amministratori) |
+| GET | `/export` | Esporta i propri dati |
+| DELETE | `/data` | Cancella i propri dati, con conferma `CANCELLA TUTTO` |
 
 Gli invii ripetuti non creano duplicati: viaggi, errori e rifornimenti usano un UUID del client, i campioni la coppia viaggio e numero progressivo.

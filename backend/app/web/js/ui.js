@@ -1,3 +1,4 @@
+import { AuthError } from './api.js';
 import { h } from './dom.js';
 
 export function tile(label, value, unit = '', note = '') {
@@ -57,6 +58,40 @@ export function dataTable(columns, rows, { onRowClick } = {}) {
       ),
     ),
   );
+}
+
+// Stessi limiti del server.
+export const PASSWORD_RULES = { minlength: 10, maxlength: 128 };
+
+let fieldCount = 0;
+
+// Etichetta e campo: `input` serve a leggere il valore.
+export function field(label, attrs = {}) {
+  const id = `field-${++fieldCount}`;
+  const input = h('input', { id, type: 'text', ...attrs });
+  return { input, nodes: [h('label', { for: id }, label), input] };
+}
+
+// Card con un modulo. `action` invia i dati e restituisce il messaggio di conferma.
+export function formCard(title, { subtitle, fields, submit, action }) {
+  const feedback = h('p', { class: 'form-feedback', role: 'status' });
+  const button = h('button', { type: 'submit', class: 'primary' }, submit);
+  const form = h('form', { class: 'form' }, fields.map((item) => item.nodes ?? item), feedback, button);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    feedback.textContent = '';
+    try {
+      feedback.textContent = await action();
+      feedback.classList.remove('error');
+    } catch (error) {
+      feedback.textContent = error instanceof AuthError ? 'La sessione è scaduta: ricarica la pagina.' : error.message;
+      feedback.classList.add('error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return card(title, { subtitle, body: form });
 }
 
 export function empty(message) {
