@@ -4,7 +4,7 @@ import httpx
 import pytest
 from sqlalchemy import update
 
-from app.cli import recompute_stats, set_admin
+from app.cli import read_password, recompute_stats, set_admin
 from app.db import get_sessionmaker
 from app.models import TripStats, User
 from app.passwords import NO_PASSWORD
@@ -56,3 +56,11 @@ async def test_admin_command_validates_username() -> None:
     for username in ("ab", "nome cognome", "-inizio"):
         with pytest.raises(SystemExit):
             await set_admin(username, "una-password-nuova")
+
+
+def test_password_is_asked_again_until_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = iter(["corta", "password-lunga-1", "diversa", "password-lunga-1", "password-lunga-1"])
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("getpass.getpass", lambda prompt: next(answers))
+    assert read_password() == "password-lunga-1"
+    assert next(answers, None) is None

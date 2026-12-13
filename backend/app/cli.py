@@ -14,17 +14,28 @@ from app.passwords import MAX_PASSWORD, MIN_PASSWORD, NO_PASSWORD, hash_password
 from app.stats import compute_trip_stats
 
 
+def _password_problem(password: str) -> str | None:
+    if MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
+        return None
+    return f"La password deve avere da {MIN_PASSWORD} a {MAX_PASSWORD} caratteri"
+
+
 def read_password() -> str:
-    """Dal terminale la chiede due volte senza mostrarla; negli script la legge dallo standard input."""
-    if sys.stdin.isatty():
-        password = getpass.getpass("Password: ")
-        if getpass.getpass("Ripeti la password: ") != password:
-            raise SystemExit("Le password non coincidono")
-    else:
+    """Dal terminale la chiede finché non va bene, senza mostrarla; negli script la legge dallo standard input."""
+    if not sys.stdin.isatty():
         password = sys.stdin.readline().rstrip("\r\n")
-    if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
-        raise SystemExit(f"La password deve avere da {MIN_PASSWORD} a {MAX_PASSWORD} caratteri")
-    return password
+        if problem := _password_problem(password):
+            raise SystemExit(problem)
+        return password
+    print(f"Almeno {MIN_PASSWORD} caratteri. Mentre scrivi non compare nulla: è normale.")
+    while True:
+        password = getpass.getpass("Password: ")
+        problem = _password_problem(password)
+        if problem is None and getpass.getpass("Ripeti la password: ") != password:
+            problem = "Le password non coincidono"
+        if problem is None:
+            return password
+        print(f"{problem}. Riprova.")
 
 
 async def set_admin(username: str, password: str) -> None:
