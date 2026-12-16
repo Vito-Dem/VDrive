@@ -10,7 +10,6 @@ from app.config import get_settings
 _ALGORITHM = "HS256"
 _AUDIENCE = "vdrive-api"
 _WEB_AUDIENCE = "vdrive-web"
-_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 def hash_secret(value: str) -> str:
@@ -20,16 +19,6 @@ def hash_secret(value: str) -> str:
 
 def new_refresh_token() -> str:
     return secrets.token_urlsafe(48)
-
-
-def new_pairing_code() -> str:
-    code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(12))
-    return f"{code[:4]}-{code[4:8]}-{code[8:]}"
-
-
-def normalize_pairing_code(value: str) -> str:
-    clean = value.upper().replace("-", "").replace(" ", "")
-    return f"{clean[:4]}-{clean[4:8]}-{clean[8:]}"
 
 
 def _create_token(device_id: uuid.UUID, audience: str, lifetime: timedelta) -> str:

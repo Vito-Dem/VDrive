@@ -13,13 +13,14 @@ Il PC non apre porte verso Internet: `cloudflared` crea un tunnel in uscita vers
 1. Installa e avvia Docker Desktop.
 2. Nella dashboard di Cloudflare apri **Networking → Tunnels → Create Tunnel** e chiamalo `vdrive`. Lo stesso menu c'è anche in **Zero Trust → Networks → Connectors**.
 3. Copia il token dal comando mostrato, cioè il testo lungo dopo `--token`. Non eseguire il comando: il connettore lo avvia Docker.
-4. Nella scheda **Routes** scegli **Add route → Published application**: sottodominio e dominio, per esempio `drive.vdspace.party`, e Service URL `http://api:8000`.
+4. Nella scheda **Routes** scegli **Add route → Published application**: sottodominio e dominio, per esempio `drive.tuodominio.it`, e Service URL `http://api:8000`.
 5. Avvia `deploy/Installa-VDrive.cmd` e incolla il token quando richiesto.
-6. In VDrive apri **Altro → Impostazioni → Server**, inserisci `https://sottodominio.dominio` e il codice mostrato.
+6. Scegli nome utente e password dell'amministratore quando richiesto.
+7. In VDrive apri **Altro → Impostazioni → Server** e accedi a `https://sottodominio.dominio` con gli stessi dati.
 
 Il token e le altre password restano in `deploy/.env` sul PC. Non inviarli in chat e non caricarli su Git.
 
-Per un nuovo codice avvia `deploy/Nuovo-Codice.cmd`. Il codice vale 10 minuti e una sola volta, e serve anche per entrare nel sito web delle statistiche, sullo stesso indirizzo.
+Gli altri utenti si creano dal sito, sullo stesso indirizzo, nella pagina **Utenti**. Se l'amministratore dimentica la password, avvia `deploy/Amministratore.cmd` e indica lo stesso nome utente.
 
 ## Backup
 
@@ -36,4 +37,6 @@ docker compose -f compose.yml -f compose.cloudflare.yml run --rm --entrypoint /u
 
 ## Aggiornamenti
 
-Sostituisci i file con la versione nuova, mantenendo `.env`, `backup.key` e `backups`, poi avvia di nuovo `Installa-VDrive.cmd`.
+Sostituisci i file con la versione nuova, mantenendo `.env`, `backup.key` e `backups`, poi avvia di nuovo `Installa-VDrive.cmd`. Aggiorna prima il server e poi l'app.
+
+Passando dai codici di abbinamento agli utenti, i dati già presenti vanno al primo amministratore e il telefono già collegato continua a sincronizzare senza accedere di nuovo.

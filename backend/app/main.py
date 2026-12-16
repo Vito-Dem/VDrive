@@ -7,7 +7,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import get_settings
 from app.deps import Session
-from app.routes import auth, diagnostics, insights, records, trips, web
+from app.routes import auth, diagnostics, insights, records, trips, users, web
 
 WEB_DIR = Path(__file__).parent / "web"
 # La mappa scarica stile, tile e caratteri da OpenFreeMap, come l'app Android.
@@ -122,6 +122,7 @@ def create_app() -> FastAPI:
     app.include_router(insights.router)
     app.include_router(diagnostics.router)
     app.include_router(web.router)
+    app.include_router(users.router)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz(session: Session) -> dict[str, str]:

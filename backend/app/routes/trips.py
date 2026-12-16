@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.deps import CurrentDevice, Session
-from app.models import Sample, Trip, TripStats, utc_now
+from app.models import Device, Sample, Trip, TripStats, utc_now
 from app.schemas import BatchResult, SampleBatch, SampleIn, StatsOut, TripCreate, TripFinish, TripOut, TripSamplePoint
 from app.stats import compute_trip_stats
 
@@ -24,9 +24,10 @@ def _trip_out(trip: Trip, stats: TripStats | None) -> TripOut:
     )
 
 
-async def _get_trip(session: Session, trip_id: uuid.UUID) -> Trip:
+async def _get_trip(session: Session, device: Device, trip_id: uuid.UUID) -> Trip:
     trip = await session.get(Trip, trip_id)
-    if trip is None:
+    # Il viaggio di un altro utente non esiste: nessun indizio sugli identificativi altrui.
+    if trip is None or trip.user_id != device.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Viaggio non trovato")
     return trip
 
@@ -35,17 +36,17 @@ async def _get_trip(session: Session, trip_id: uuid.UUID) -> Trip:
 async def create_trip(body: TripCreate, device: CurrentDevice, session: Session) -> TripOut:
     await session.execute(
         insert(Trip)
-        .values(id=body.id, device_id=device.id, started_at=body.started_at)
+        .values(id=body.id, user_id=device.user_id, device_id=device.id, started_at=body.started_at)
         .on_conflict_do_nothing(index_elements=[Trip.id])
     )
     await session.commit()
-    trip = await _get_trip(session, body.id)
+    trip = await _get_trip(session, device, body.id)
     return _trip_out(trip, await session.get(TripStats, trip.id))
 
 
 @router.post("/{trip_id}/samples/batch", response_model=BatchResult)
 async def add_samples(trip_id: uuid.UUID, body: SampleBatch, device: CurrentDevice, session: Session) -> BatchResult:
-    await _get_trip(session, trip_id)
+    await _get_trip(session, device, trip_id)
     values = [{"trip_id": trip_id, **sample.model_dump()} for sample in body.samples]
     result = await session.execute(
         insert(Sample).values(values).on_conflict_do_nothing().returning(Sample.seq)
@@ -57,7 +58,7 @@ async def add_samples(trip_id: uuid.UUID, body: SampleBatch, device: CurrentDevi
 
 @router.post("/{trip_id}/finish", response_model=TripOut)
 async def finish_trip(trip_id: uuid.UUID, body: TripFinish, device: CurrentDevice, session: Session) -> TripOut:
-    trip = await _get_trip(session, trip_id)
+    trip = await _get_trip(session, device, trip_id)
     samples = (await session.execute(select(Sample).where(Sample.trip_id == trip_id))).scalars().all()
     computed = compute_trip_stats(list(samples))
     trip.ended_at = body.ended_at
@@ -81,6 +82,7 @@ async def list_trips(
     query = (
         select(Trip, TripStats)
         .outerjoin(TripStats, TripStats.trip_id == Trip.id)
+        .where(Trip.user_id == device.user_id)
         .order_by(Trip.started_at.desc())
         .limit(limit)
     )
@@ -91,7 +93,7 @@ async def list_trips(
 
 @router.get("/{trip_id}", response_model=TripOut)
 async def get_trip(trip_id: uuid.UUID, device: CurrentDevice, session: Session) -> TripOut:
-    trip = await _get_trip(session, trip_id)
+    trip = await _get_trip(session, device, trip_id)
     return _trip_out(trip, await session.get(TripStats, trip_id))
 
 
@@ -104,7 +106,7 @@ async def get_raw_samples(
     limit: Annotated[int, Query(ge=1, le=2_000)] = 2_000,
 ) -> list[SampleIn]:
     """Campioni completi, a pagine per numero progressivo: servono all'app per ripristinare i viaggi."""
-    await _get_trip(session, trip_id)
+    await _get_trip(session, device, trip_id)
     rows = (
         await session.execute(
             select(Sample).where(Sample.trip_id == trip_id, Sample.seq > after).order_by(Sample.seq).limit(limit)
@@ -122,7 +124,7 @@ async def get_trip_samples(
     points: Annotated[int, Query(ge=10, le=MAX_TRACK_POINTS)] = 600,
 ) -> list[TripSamplePoint]:
     """Serie temporali per i grafici: senza coordinate, ridotte a circa `points` valori."""
-    await _get_trip(session, trip_id)
+    await _get_trip(session, device, trip_id)
     rows = (
         await session.execute(
             select(
@@ -158,7 +160,7 @@ async def get_trip_samples(
 
 @router.get("/{trip_id}/track")
 async def get_track(trip_id: uuid.UUID, device: CurrentDevice, session: Session) -> dict[str, Any]:
-    await _get_trip(session, trip_id)
+    await _get_trip(session, device, trip_id)
     rows = (
         await session.execute(
             select(Sample.lon, Sample.lat, Sample.obd_speed_kmh, Sample.gps_speed_kmh)

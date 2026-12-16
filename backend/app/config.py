@@ -13,8 +13,9 @@ class Settings(BaseSettings):
     access_token_seconds: int = 900
     refresh_token_days: int = 90
     web_session_days: int = 30
-    pairing_code_seconds: int = 600
     max_body_bytes: int = 2 * 1024 * 1024
+    # Solo dietro Cloudflare: intestazione con l'indirizzo vero del client.
+    client_ip_header: str | None = None
 
 
 @lru_cache

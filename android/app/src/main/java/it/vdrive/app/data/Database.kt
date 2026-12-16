@@ -162,6 +162,9 @@ interface TripDao {
     @Query("SELECT COUNT(*) FROM trips WHERE endedAt IS NOT NULL AND synced = 0")
     fun observeUnsyncedCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM trips WHERE synced = 0")
+    fun unsyncedCount(): Int
+
     @Insert
     fun insert(trip: TripEntity)
 

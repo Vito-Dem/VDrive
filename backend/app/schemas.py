@@ -5,24 +5,73 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from app.passwords import MAX_PASSWORD, MIN_PASSWORD, normalize_username, valid_username
+
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
-class PairRequest(ApiModel):
-    code: str = Field(min_length=12, max_length=20)
-    device_name: str = Field(min_length=1, max_length=80)
+def _valid_username(value: str) -> str:
+    username = normalize_username(value)
+    if not valid_username(username):
+        raise ValueError("Nome utente non valido")
+    return username
 
 
-class WebLoginRequest(ApiModel):
-    code: str = Field(min_length=12, max_length=20)
+NewUsername = Annotated[str, Field(max_length=60), AfterValidator(_valid_username)]
+NewPassword = Annotated[str, Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)]
+
+
+class LoginRequest(ApiModel):
+    username: str = Field(min_length=1, max_length=60)
+    password: str = Field(min_length=1, max_length=MAX_PASSWORD)
     device_name: str = Field(default="Browser", min_length=1, max_length=80)
 
 
 class WebSessionOut(ApiModel):
+    username: str
+    is_admin: bool
     device_name: str
     created_at: AwareDatetime
+
+
+class DeviceOut(ApiModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    id: uuid.UUID
+    name: str
+    created_at: AwareDatetime
+    last_seen_at: AwareDatetime | None
+    current: bool = False
+
+
+class UserOut(ApiModel):
+    id: uuid.UUID
+    username: str
+    is_admin: bool
+    created_at: AwareDatetime
+    disabled: bool
+    devices: list[DeviceOut]
+
+
+class UserCreate(ApiModel):
+    username: NewUsername
+    password: NewPassword
+    is_admin: bool = False
+
+
+class PasswordReset(ApiModel):
+    password: NewPassword
+
+
+class PasswordChange(ApiModel):
+    current_password: str = Field(min_length=1, max_length=MAX_PASSWORD)
+    new_password: NewPassword
+
+
+class UserStatus(ApiModel):
+    disabled: bool
 
 
 class RefreshRequest(ApiModel):
@@ -34,6 +83,8 @@ class TokenResponse(ApiModel):
     refresh_token: str
     expires_in: int
     token_type: Literal["bearer"] = "bearer"
+    user_id: uuid.UUID
+    username: str
 
 
 class TripCreate(ApiModel):

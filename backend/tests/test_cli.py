@@ -1,11 +1,14 @@
 from datetime import timedelta
 
 import httpx
+import pytest
 from sqlalchemy import update
 
-from app.cli import recompute_stats
+from app.cli import read_password, recompute_stats, set_admin
 from app.db import get_sessionmaker
-from app.models import TripStats
+from app.models import TripStats, User
+from app.passwords import NO_PASSWORD
+from tests.conftest import create_user, login
 from tests.test_api import START, create_trip, sample
 
 
@@ -24,3 +27,40 @@ async def test_recompute_stats_fixes_saved_trips(client: httpx.AsyncClient, auth
 
     fixed = (await client.get(f"/v1/trips/{trip_id}", headers=auth)).json()
     assert fixed["stats"] == original["stats"]
+
+
+async def test_admin_takes_over_migrated_data(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    """Dopo la migrazione il telefono resta collegato e i dati passano al primo amministratore."""
+    trip_id = await create_trip(client, auth)
+    async with get_sessionmaker()() as session:
+        await session.execute(update(User).values(username="admin", password_hash=NO_PASSWORD, is_admin=True))
+        await session.commit()
+
+    await set_admin("Vito", "una-password-lunga")
+
+    assert (await client.get("/v1/trips", headers=auth)).status_code == 200
+    tokens = (await login(client, "vito", "una-password-lunga")).json()
+    trips = await client.get("/v1/trips", headers={"Authorization": f"Bearer {tokens['access_token']}"})
+    assert [trip["id"] for trip in trips.json()] == [trip_id]
+
+
+async def test_admin_command_resets_password_and_disconnects(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    await set_admin("vito", "una-password-nuova")
+    assert (await client.get("/v1/trips", headers=auth)).status_code == 401
+    assert (await login(client, "vito")).status_code == 401
+    assert (await login(client, "vito", "una-password-nuova")).status_code == 200
+
+
+async def test_admin_command_validates_username() -> None:
+    await create_user("altro")
+    for username in ("ab", "nome cognome", "-inizio"):
+        with pytest.raises(SystemExit):
+            await set_admin(username, "una-password-nuova")
+
+
+def test_password_is_asked_again_until_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = iter(["corta", "password-lunga-1", "diversa", "password-lunga-1", "password-lunga-1"])
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("getpass.getpass", lambda prompt: next(answers))
+    assert read_password() == "password-lunga-1"
+    assert next(answers, None) is None

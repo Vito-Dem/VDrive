@@ -10,7 +10,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Conserva il refresh token cifrato con una chiave che resta nell'Android Keystore. */
+/**
+ * Conserva il refresh token cifrato con una chiave che resta nell'Android Keystore.
+ * Dopo l'uscita restano server e utente: dicono di chi sono i viaggi salvati sul telefono.
+ */
 class TokenVault(context: Context) {
     private val prefs = context.getSharedPreferences("vdrive_session", Context.MODE_PRIVATE)
 
@@ -28,10 +31,25 @@ class TokenVault(context: Context) {
             }.commit()
         }
 
-    val isPaired: Boolean get() = serverUrl != null && prefs.contains(KEY_TOKEN)
+    /** Utente a cui appartengono i dati sul telefono, anche dopo l'uscita. */
+    val ownerId: String? get() = prefs.getString(KEY_OWNER, null)
+    val username: String? get() = prefs.getString(KEY_USERNAME, null)
 
-    fun clear() {
-        prefs.edit().clear().commit()
+    /** Il server ha rifiutato la sessione: servono di nuovo nome utente e password. */
+    var expired: Boolean
+        get() = prefs.getBoolean(KEY_EXPIRED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_EXPIRED, value).commit()
+        }
+
+    val isConnected: Boolean get() = serverUrl != null && prefs.contains(KEY_TOKEN)
+
+    fun setOwner(id: String, username: String) {
+        prefs.edit().putString(KEY_OWNER, id).putString(KEY_USERNAME, username).commit()
+    }
+
+    fun clearSession() {
+        prefs.edit().remove(KEY_TOKEN).remove(KEY_EXPIRED).commit()
     }
 
     private fun key(): SecretKey {
@@ -65,6 +83,9 @@ class TokenVault(context: Context) {
         const val KEY_ALIAS = "vdrive_session"
         const val KEY_SERVER = "server"
         const val KEY_TOKEN = "refresh"
+        const val KEY_OWNER = "owner"
+        const val KEY_USERNAME = "username"
+        const val KEY_EXPIRED = "expired"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
     }

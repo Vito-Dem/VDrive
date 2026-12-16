@@ -1,5 +1,10 @@
 # Variante per PC senza porte aperte: Cloudflare Tunnel sostituisce Caddy.
 services:
+  api:
+    environment:
+      # Cloudflare riscrive sempre questa intestazione: serve a limitare i tentativi di accesso.
+      VDRIVE_CLIENT_IP_HEADER: cf-connecting-ip
+
   caddy:
     profiles: [caddy]
 
