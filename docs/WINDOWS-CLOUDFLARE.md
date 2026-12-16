@@ -13,7 +13,7 @@ Il PC non apre porte verso Internet: `cloudflared` crea un tunnel in uscita vers
 1. Installa e avvia Docker Desktop.
 2. Nella dashboard di Cloudflare apri **Networking → Tunnels → Create Tunnel** e chiamalo `vdrive`. Lo stesso menu c'è anche in **Zero Trust → Networks → Connectors**.
 3. Copia il token dal comando mostrato, cioè il testo lungo dopo `--token`. Non eseguire il comando: il connettore lo avvia Docker.
-4. Nella scheda **Routes** scegli **Add route → Published application**: sottodominio e dominio, per esempio `drive.vdspace.party`, e Service URL `http://api:8000`.
+4. Nella scheda **Routes** scegli **Add route → Published application**: sottodominio e dominio, per esempio `drive.tuodominio.it`, e Service URL `http://api:8000`.
 5. Avvia `deploy/Installa-VDrive.cmd` e incolla il token quando richiesto.
 6. Scegli nome utente e password dell'amministratore quando richiesto.
 7. In VDrive apri **Altro → Impostazioni → Server** e accedi a `https://sottodominio.dominio` con gli stessi dati.

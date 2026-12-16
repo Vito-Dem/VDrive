@@ -15,7 +15,7 @@ GitHub Actions compila l'APK a ogni modifica in `android/`. Apri la build riusci
 
 ## Sito web delle statistiche
 
-Apri l'indirizzo del server nel browser, per esempio `https://drive.vdspace.party`. Sito e app usano lo stesso nome utente e la stessa password. La sessione del sito dura 30 giorni; **Esci** la revoca subito.
+Apri l'indirizzo del server nel browser, per esempio `https://drive.tuodominio.it`. Sito e app usano lo stesso nome utente e la stessa password. La sessione del sito dura 30 giorni; **Esci** la revoca subito.
 
 Ogni utente vede soltanto i propri dati. Dalla pagina **Account** cambia la password e scollega i dispositivi persi. Gli amministratori hanno anche la pagina **Utenti**, per creare, disattivare e reimpostare gli account. Il primo amministratore si crea sul PC del server con `deploy/Amministratore.cmd`, che serve anche se dimentica la password.
 
