@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.vdrive.app.AppStore
+import it.vdrive.app.CanBus
 import it.vdrive.app.ClearPermit
 import it.vdrive.app.DiagCodec
 import it.vdrive.app.DiagProtocol
@@ -46,7 +47,7 @@ private const val AIRBAG = 0x58
 
 private fun progressText(progress: ScanProgress) = when (progress) {
     is ScanProgress.Searching ->
-        "Cerco centraline: indirizzo %02X di FF, trovate %d".format(progress.address, progress.found)
+        "${progress.bus.label}: cerco centraline, indirizzo %02X di FF, trovate %d".format(progress.address, progress.found)
     is ScanProgress.Reading ->
         "Leggo gli errori della centralina %02X (%d di %d)".format(progress.address, progress.index, progress.total)
 }
@@ -76,6 +77,7 @@ fun DiagnosticsScreen(onBack: () -> Unit, onExplore: () -> Unit) {
                 runner.fraction = progressFraction(progress)
             },
             cancelled = runner.cancel::get,
+            includeBody = AppStore.includeBodyCan(context),
         )
         DiagnosticsStore.saveScan(context, report)
     }
@@ -94,9 +96,10 @@ fun DiagnosticsScreen(onBack: () -> Unit, onExplore: () -> Unit) {
         VCard {
             CardTitle("Centraline")
             SecondaryText(
-                "Cerca le centraline sul CAN principale e ne legge gli errori. Quadro acceso; " +
+                "Cerca le centraline e ne legge gli errori. Quadro acceso; " +
                     "se c'è una registrazione in corso viene fermata.",
             )
+            if (runner.busy == null) BodyCanSwitch()
             AdapterProgress(runner)
             if (runner.busy == null) {
                 Button(
@@ -130,9 +133,9 @@ fun DiagnosticsScreen(onBack: () -> Unit, onExplore: () -> Unit) {
         VCard {
             CardTitle("Limiti")
             SecondaryText(
-                "I nomi delle centraline sono indicativi. Airbag e body computer della Giulietta potrebbero " +
-                    "stare sul CAN lento (pin 1 e 9) e non comparire: per raggiungerli servono comandi del " +
-                    "vLinker MS non ancora documentati. Se il Security Gateway blocca la cancellazione, l'app lo segnala.",
+                "I nomi delle centraline sono indicativi. Il CAN lento (pin 1 e 9) si raggiunge dal canale a filo " +
+                    "singolo del vLinker MS: è sperimentale e va attivato con l'interruttore. " +
+                    "Se il Security Gateway blocca la cancellazione, l'app lo segnala.",
             )
         }
 
@@ -214,6 +217,7 @@ private fun EcuCard(ecu: EcuReport, enabled: Boolean, onClear: () -> Unit) {
                 CardTitle(ecu.name)
                 val details = listOfNotNull(
                     "Indirizzo %02X".format(ecu.address),
+                    if (ecu.bus == CanBus.BODY) ecu.bus.label else null,
                     ecu.protocol?.name,
                     ecu.partNumber?.let { "ricambio $it" },
                     if (DiagCodec.probableName(ecu.address) != null) "nome indicativo" else null,

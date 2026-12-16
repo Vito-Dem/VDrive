@@ -97,3 +97,13 @@ async def test_delete_all_removes_diagnostics(client: httpx.AsyncClient, auth: d
     assert response.status_code == 204
     assert (await client.get("/v1/diagnostics/scans", headers=auth)).json() == []
     assert (await client.get("/v1/diagnostics/clears", headers=auth)).json() == []
+
+
+async def test_scan_keeps_the_bus_of_each_ecu(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    airbag = {"address": 0x58, "name": "Airbag", "protocol": "KWP", "faults": [], "bus": "body"}
+    body = scan_body(ecus=[*scan_body()["ecus"], airbag])
+    assert (await client.post("/v1/diagnostics/scans", headers=auth, json=body)).status_code == 200
+    ecus = (await client.get("/v1/diagnostics/scans", headers=auth)).json()[0]["ecus"]
+    assert [ecu["bus"] for ecu in ecus] == ["main", "main", "body"]
+    wrong = scan_body(ecus=[{**airbag, "bus": "k-line"}])
+    assert (await client.post("/v1/diagnostics/scans", headers=auth, json=wrong)).status_code == 422

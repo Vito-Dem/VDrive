@@ -249,6 +249,8 @@ class EcuReportIn(ApiModel):
     software: str | None = Field(default=None, max_length=40)
     error: str | None = Field(default=None, max_length=200)
     faults: list[EcuFaultIn] = Field(default_factory=list, max_length=255)
+    # Bus della centralina: principale (pin 6 e 14) o CAN lento di carrozzeria (pin 1 e 9).
+    bus: Literal["main", "body"] = "main"
 
 
 class DiagnosticScanIn(ApiModel):

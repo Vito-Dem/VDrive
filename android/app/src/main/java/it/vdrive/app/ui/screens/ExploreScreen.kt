@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.vdrive.app.AppStore
+import it.vdrive.app.CanBus
 import it.vdrive.app.DiagCodec
 import it.vdrive.app.ExploreCodec
 import it.vdrive.app.data.ExplorationEntity
@@ -76,6 +77,7 @@ fun ExploreScreen(onBack: () -> Unit) {
     }.collectAsStateWithLifecycle(emptyList())
     val runner = rememberAdapterRunner()
     var message by remember { mutableStateOf<String?>(null) }
+    var probeLines by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val id = selected?.id
@@ -94,6 +96,9 @@ fun ExploreScreen(onBack: () -> Unit) {
     fun quick() = runner.run("Collegamento al vLinker…") { session ->
         var exploration = ExploreStore.start(context, ExploreStore.QUICK, null, session.voltage(), null)
         selectedId = exploration.id
+        // Prima i dati OBD di legge del motore, con il protocollo che l'auto usa davvero.
+        val obd = session.exploreObd(onStep = { runner.busy = it }, cancelled = runner.cancel::get)
+        ExploreStore.addEntries(context, exploration.id, obd)
         val ecus = session.discover(
             onProgress = { progress ->
                 if (progress is ScanProgress.Searching) {
@@ -103,16 +108,35 @@ fun ExploreScreen(onBack: () -> Unit) {
             },
             cancelled = runner.cancel::get,
         )
-        var total = 0
+        var total = obd.size
         ecus.forEachIndexed { index, ecu ->
             val found = session.exploreEcu(ecu, onStep = { runner.busy = it }, cancelled = runner.cancel::get)
             ExploreStore.addEntries(context, exploration.id, found)
             total += found.size
             runner.fraction = 0.3f + 0.7f * (index + 1) / ecus.size
         }
+        var bodyEcus = emptyList<Int>()
+        if (AppStore.includeBodyCan(context)) {
+            // Sul CAN lento solo le centraline che non rispondono già su quello principale.
+            bodyEcus = session.discover(
+                onProgress = { progress ->
+                    if (progress is ScanProgress.Searching) {
+                        runner.busy = "CAN lento: cerco centraline, %02X di FF, trovate %d".format(progress.address, progress.found)
+                    }
+                },
+                cancelled = runner.cancel::get,
+                bus = CanBus.BODY,
+            ) - ecus.toSet()
+            bodyEcus.forEach { ecu ->
+                val found = session.exploreEcu(ecu, onStep = { runner.busy = it }, cancelled = runner.cancel::get, bus = CanBus.BODY)
+                ExploreStore.addEntries(context, exploration.id, found)
+                total += found.size
+            }
+        }
+        val count = ecus.size + bodyEcus.size
         exploration = exploration.copy(
             finishedAt = System.currentTimeMillis(),
-            message = "${ecus.size} centraline, $total dati",
+            message = "$count centraline${if (bodyEcus.isNotEmpty()) " (${bodyEcus.size} sul CAN lento)" else ""}, $total dati",
         )
         ExploreStore.update(context, exploration)
     }
@@ -169,11 +193,46 @@ fun ExploreScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = VDriveColors.Red),
                 ) { Text("Esplorazione rapida (pochi minuti)") }
+                BodyCanSwitch()
             }
             (runner.error ?: message)?.let { Text(it, color = VDriveColors.Warning, style = MaterialTheme.typography.bodyMedium) }
         }
 
         val quickAddresses = quickEcus.map { it.ecuAddress }.distinct()
+        VCard {
+            CardTitle("CAN lento (prova sperimentale)")
+            SecondaryText(
+                "Cerca il bus di body computer e airbag (pin 1 e 9, 50 kbit/s) solo ascoltando: " +
+                    "il vLinker non trasmette nulla sul bus. Quadro acceso e motore spento. " +
+                    "Alla fine l'adattatore torna alle impostazioni normali.",
+            )
+            if (runner.busy == null) {
+                OutlinedButton(
+                    onClick = {
+                        probeLines = emptyList()
+                        runner.run("Collegamento al vLinker…") { session ->
+                            runner.busy = "Provo i canali del vLinker…"
+                            session.probeSlowCan(
+                                report = { line -> probeLines = probeLines + line },
+                                cancelled = runner.cancel::get,
+                            )
+                        }
+                    },
+                    enabled = AppStore.adapterAddress(context) != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Prova CAN lento") }
+            }
+            if (probeLines.isNotEmpty()) {
+                Text(
+                    probeLines.joinToString("\n"),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = VDriveColors.TextSecondary,
+                )
+                SecondaryText("Il risultato è anche nel log: Impostazioni → Prova connessione → Condividi log.")
+            }
+        }
+
         if (lastQuick != null && runner.busy == null) {
             VCard {
                 CardTitle("Scansione completa degli identificativi")

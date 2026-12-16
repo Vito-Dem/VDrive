@@ -148,6 +148,16 @@ object DiagCodec {
 
 enum class DiagProtocol { UDS, KWP }
 
+/**
+ * Bus della Giulietta. Principale: CAN alta velocità, pin 6 e 14. Carrozzeria (B-CAN): pin 1 e 9,
+ * 50 kbit/s, raggiunto dal canale a filo singolo del vLinker MS (preset STN 64); la prova in auto
+ * ha ricevuto 456 frame in 3 secondi senza errori. Entrambi usano l'indirizzamento FCA 18DAxxF1.
+ */
+enum class CanBus(val setup: List<String>, val label: String) {
+    MAIN(listOf("ATSP7", "ATCAF1", "ATCP18"), "CAN principale"),
+    BODY(listOf("STP 64", "STPBR 50000", "ATCAF1", "ATCP18"), "CAN lento"),
+}
+
 data class EcuFault(val code: String, val failureType: Int?, val status: Int) {
     /** Codice con il tipo di guasto UDS, come lo mostrano gli strumenti di officina: P0401-00. */
     val fullCode: String get() = failureType?.let { "%s-%02X".format(code, it) } ?: code
