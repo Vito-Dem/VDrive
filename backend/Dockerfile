@@ -10,7 +10,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && pip uninstall -y pip setuptools wheel \
-    && rm -rf /usr/local/lib/python3.13/ensurepip
+    && rm -rf /usr/local/lib/python3.15/ensurepip
 COPY alembic.ini .
 COPY migrations migrations
 COPY app app
