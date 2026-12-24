@@ -42,7 +42,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             AppStore.setLastSync(applicationContext, System.currentTimeMillis(), null)
             Result.success()
         } catch (error: SessionExpiredException) {
-            AppStore.setLastSync(applicationContext, null, "Accedi di nuovo con nome utente e password")
+            AppStore.setLastSync(applicationContext, null, "Accedi di nuovo con email e password")
             Result.failure()
         } catch (error: IOException) {
             AppStore.setLastSync(applicationContext, null, "Server non raggiungibile")

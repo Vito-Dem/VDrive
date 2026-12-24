@@ -9,7 +9,8 @@ I percorsi GPS rivelano abitudini e luoghi privati. Il sistema raccoglie solo da
 | Area | Protezione |
 |---|---|
 | OBD | Whitelist: lettura dei dati, degli errori e dell'identificazione delle centraline. L'esplorazione usa solo servizi di lettura (OBD 01, 02, 06, 09; UDS 22; KWP2000 21 e 1A) e la scansione completa si ferma sotto 12,1 V per non scaricare la batteria. La cancellazione degli errori (UDS 14, KWP 14 e sessione estesa) passa solo con un permesso valido un minuto per la centralina indirizzata, creato dopo la doppia conferma; l'app controlla prima che il motore sia spento. Scrittura di configurazioni, routine, accesso protetto, reset e programmazione (2E, 2F, 31, 27, 11, 28, 85, 34–37, 3D) restano sempre bloccati. Ogni tentativo di cancellazione è registrato. |
-| Accesso | Nessuna registrazione pubblica: gli utenti li crea un amministratore. Password di almeno 10 caratteri, salvate solo come hash Argon2id. Al massimo 10 accessi ogni 5 minuti per indirizzo e 10 errori ogni 15 minuti per utente. La risposta non rivela quali nomi utente esistono. |
+| Accesso | Nessuna registrazione pubblica: gli utenti li crea un amministratore. Password di almeno 10 caratteri, salvate solo come hash Argon2id. Al massimo 10 accessi ogni 5 minuti per indirizzo e 10 errori ogni 15 minuti per utente. La risposta non rivela quali email esistono. |
+| Password dimenticata | Il link arriva via email, vale un'ora e si usa una volta sola: è legato a email e password attuali e decade se una cambia. Il token sta dopo il `#`, fuori dai log, e l'indirizzo del sito è fisso in configurazione. La richiesta risponde sempre allo stesso modo e l'utente si cerca dopo. Al massimo un'email ogni 2 minuti per utente. La nuova password scollega tutti i dispositivi. |
 | Utenti | Ogni lettura e scrittura è filtrata per utente; un test controlla tutte le rotte e fallisce se ne manca una. Nemmeno gli amministratori vedono i dati degli altri. Cambiare la password scollega gli altri dispositivi, disattivare un utente toglie subito l'accesso. |
 | Sessioni | Access token da 15 minuti e refresh token a rotazione, salvati sul server solo come hash. |
 | Token rubati | Un token vecchio o sostituito blocca il dispositivo. Se una risposta si perde, il telefono può ritentare. |
@@ -30,7 +31,9 @@ I percorsi GPS rivelano abitudini e luoghi privati. Il sistema raccoglie solo da
 
 - Il database del telefono non ha una cifratura aggiuntiva: si affida alla protezione di Android e al blocco schermo.
 - Il limite di tentativi è in memoria e si azzera al riavvio dell'API.
-- Chi conosce un nome utente può bloccarne i nuovi accessi sbagliando apposta la password. I dispositivi già collegati continuano a funzionare.
+- Chi controlla la casella email di un utente può reimpostarne la password: proteggila con una password diversa e la verifica in due passaggi.
+- Una nuova email non viene verificata: un errore di battitura impedisce il recupero finché non la correggi.
+- Chi conosce l'email di un utente può bloccarne i nuovi accessi sbagliando apposta la password. I dispositivi già collegati continuano a funzionare.
 - Un amministratore non vede i dati degli altri, ma può reimpostarne la password ed entrare al loro posto. Chi gestisce il server può leggere il database.
 - La sicurezza del server dipende da firewall, aggiornamenti del sistema e backup.
 - I dati prima dell'attivazione di una zona privata non vengono modificati.

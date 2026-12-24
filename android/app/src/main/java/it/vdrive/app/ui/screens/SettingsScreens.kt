@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -342,6 +343,7 @@ private fun lastLocation(context: Context): Location? {
 fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
     val vault = remember { TokenVault(context) }
     val database = remember { VDriveDatabase.get(context) }
     val zones by remember { database.records().observeZones() }.collectAsStateWithLifecycle(emptyList())
@@ -455,11 +457,12 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Nome utente") },
+                    label = { Text("Email") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
                         autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Email,
                     ),
                     modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
                 )
@@ -484,6 +487,20 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                             "Conferma il cambio di utente"
                         }
                     }
+                }
+                TextButton(
+                    enabled = serverUrl.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        message = try {
+                            uriHandler.openUri(ApiClient.forgotPasswordUrl(serverUrl))
+                            null
+                        } catch (error: IllegalArgumentException) {
+                            error.message ?: "Indirizzo non valido"
+                        }
+                    },
+                ) {
+                    Text("Password dimenticata?")
                 }
             }
         }

@@ -10,17 +10,32 @@ Il PC non apre porte verso Internet: `cloudflared` crea un tunnel in uscita vers
 
 ## Installazione
 
-1. Installa e avvia Docker Desktop.
+1. Installa e avvia Docker Desktop, poi avvia VdMail: VDrive usa la sua rete Docker `vdmail`.
 2. Nella dashboard di Cloudflare apri **Networking → Tunnels → Create Tunnel** e chiamalo `vdrive`. Lo stesso menu c'è anche in **Zero Trust → Networks → Connectors**.
 3. Copia il token dal comando mostrato, cioè il testo lungo dopo `--token`. Non eseguire il comando: il connettore lo avvia Docker.
 4. Nella scheda **Routes** scegli **Add route → Published application**: sottodominio e dominio, per esempio `drive.tuodominio.it`, e Service URL `http://api:8000`.
 5. Avvia `deploy/Installa-VDrive.cmd` e incolla il token quando richiesto.
-6. Scegli nome utente e password dell'amministratore quando richiesto.
+6. Scegli email e password dell'amministratore quando richiesto. Per il recupero via email vedi [password dimenticata](#password-dimenticata).
 7. In VDrive apri **Altro → Impostazioni → Server** e accedi a `https://sottodominio.dominio` con gli stessi dati.
 
 Il token e le altre password restano in `deploy/.env` sul PC. Non inviarli in chat e non caricarli su Git.
 
-Gli altri utenti si creano dal sito, sullo stesso indirizzo, nella pagina **Utenti**. Se l'amministratore dimentica la password, avvia `deploy/Amministratore.cmd` e indica lo stesso nome utente.
+Gli altri utenti si creano dal sito, sullo stesso indirizzo, nella pagina **Utenti**. Se il recupero via email non è configurato e l'amministratore dimentica la password, avvia `deploy/Amministratore.cmd` e indica la stessa email.
+
+## Password dimenticata
+
+1. Nel pannello di VdMail, in **App**, crea un'app `VDrive` e copia client ID e client secret.
+2. Compila queste righe in `deploy/.env` (se mancano, le aggiunge l'installazione) e avvia `Installa-VDrive.cmd`:
+
+   ```sh
+   VDRIVE_PUBLIC_URL=https://drive.tuodominio.it
+   VDMAIL_CLIENT_ID=...
+   VDMAIL_CLIENT_SECRET=...
+   ```
+
+3. Se il tuo account ha ancora un nome utente, entra nel sito e imposta l'email dalla pagina **Account**.
+
+Se l'email non arriva, il motivo è nei log del container `api`.
 
 ## Backup
 

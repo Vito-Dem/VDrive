@@ -47,6 +47,11 @@ services:
       VDRIVE_DATABASE_URL: postgresql+asyncpg://vdrive_app:${VDRIVE_APP_DB_PASSWORD}@db:5432/vdrive
       VDRIVE_JWT_SECRET: ${VDRIVE_JWT_SECRET:?}
       VDRIVE_ENVIRONMENT: production
+      # Link "password dimenticata", spedito tramite VdMail: senza questi valori l'email non parte.
+      VDRIVE_PUBLIC_URL: ${VDRIVE_PUBLIC_URL:-}
+      VDRIVE_VDMAIL_URL: ${VDMAIL_URL:-http://vdmail:8080}
+      VDRIVE_VDMAIL_CLIENT_ID: ${VDMAIL_CLIENT_ID:-}
+      VDRIVE_VDMAIL_CLIENT_SECRET: ${VDMAIL_CLIENT_SECRET:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

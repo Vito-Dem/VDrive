@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.accounts import open_device, revoke_devices
 from app.config import get_settings
@@ -9,7 +10,7 @@ from app.deps import WEB_COOKIE, CurrentWebSession, Session, require_same_origin
 from app.models import Device, audit, utc_now
 from app.passwords import hash_password, verify_password
 from app.rate_limit import user_limiter
-from app.schemas import DeviceOut, LoginRequest, PasswordChange, WebSessionOut
+from app.schemas import DeviceOut, EmailChange, LoginRequest, PasswordChange, WebSessionOut
 from app.security import create_web_token, read_web_token
 
 router = APIRouter(prefix="/v1/web", tags=["web"])
@@ -67,6 +68,22 @@ async def change_password(body: PasswordChange, current: CurrentWebSession, sess
     await revoke_devices(session, current.user.id, keep=current.device.id)
     session.add(audit("password_changed", current.device))
     await session.commit()
+
+
+@router.post("/email", status_code=status.HTTP_204_NO_CONTENT)
+async def change_email(body: EmailChange, current: CurrentWebSession, session: Session) -> None:
+    """Chi controlla l'email può reimpostare la password: per cambiarla serve quella attuale."""
+    previous = current.user.username
+    user_limiter.check(previous)
+    if not await verify_password(current.user.password_hash, body.current_password):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "La password attuale non è corretta")
+    user_limiter.forget(previous)
+    current.user.username = body.email
+    session.add(audit("email_changed", current.device))
+    try:
+        await session.commit()
+    except IntegrityError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email già usata") from error
 
 
 @router.get("/devices", response_model=list[DeviceOut])

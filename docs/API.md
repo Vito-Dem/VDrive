@@ -1,12 +1,12 @@
 # API
 
-Base: `https://server/v1`. Tutte le richieste, tranne `/auth/login`, `/auth/refresh` e `/web/login`, richiedono `Authorization: Bearer TOKEN`. Le richieste GET accettano anche il cookie di sessione del sito web. Le rotte `/web/...` accettano solo il cookie e, per le modifiche, solo richieste partite dal sito.
+Base: `https://server/v1`. Tutte le richieste, tranne `/auth/login`, `/auth/refresh`, `/web/login` e `/web/password/forgot|reset`, richiedono `Authorization: Bearer TOKEN`. Le richieste GET accettano anche il cookie di sessione del sito web. Le rotte `/web/...` accettano solo il cookie e, per le modifiche, solo richieste partite dal sito.
 
 Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri risultano inesistenti (404).
 
 | Metodo | Percorso | Scopo |
 |---|---|---|
-| POST | `/auth/login` | Accesso dell'app con nome utente e password |
+| POST | `/auth/login` | Accesso dell'app con email e password. Il campo si chiama `username` per le app già installate |
 | POST | `/auth/refresh` | Rinnova la sessione |
 | POST | `/auth/revoke` | Revoca il dispositivo corrente |
 | POST | `/trips` | Crea un viaggio, in modo idempotente |
@@ -27,10 +27,13 @@ Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri ri
 | GET | `/stats/series?from=&to=&bucket=&tz=` | Totali per giorno, settimana o mese, nel fuso indicato (predefinito `Europe/Rome`) |
 | GET | `/stats/distribution?from=&to=&tz=` | Tempo per fascia di velocità e di giri, viaggi per giorno e ora |
 | GET | `/trips/{id}/samples?points=` | Serie temporali del viaggio per i grafici, senza coordinate |
-| POST | `/web/login` | Accesso del sito con nome utente e password: imposta il cookie |
+| POST | `/web/login` | Accesso del sito con email e password: imposta il cookie |
 | GET | `/web/session` | Sessione corrente del sito |
 | POST | `/web/logout` | Revoca la sessione del sito |
 | POST | `/web/password` | Cambia la propria password e scollega gli altri dispositivi |
+| POST | `/web/password/forgot` | Chiede il link per una nuova password: risponde sempre 204 |
+| POST | `/web/password/reset` | Sceglie la nuova password con il token del link e scollega tutti i dispositivi |
+| POST | `/web/email` | Cambia la propria email, con la password attuale |
 | GET | `/web/devices` | Elenca i propri dispositivi |
 | POST | `/web/devices/{id}/revoke` | Scollega un dispositivo; gli amministratori anche quelli degli altri |
 | GET/POST | `/web/users` | Elenca o crea gli utenti (amministratori) |

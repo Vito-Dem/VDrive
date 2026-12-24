@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.accounts import find_user, revoke_devices
 from app.db import get_sessionmaker
 from app.models import Device, Sample, Trip, TripStats, User, audit
-from app.passwords import MAX_PASSWORD, MIN_PASSWORD, NO_PASSWORD, hash_password, normalize_username, valid_username
+from app.passwords import MAX_PASSWORD, MIN_PASSWORD, NO_PASSWORD, hash_password, normalize_username, valid_email
 from app.stats import compute_trip_stats
 
 
@@ -41,21 +41,26 @@ def read_password() -> str:
 async def set_admin(username: str, password: str) -> None:
     """Crea l'amministratore, oppure reimposta la password e riattiva l'utente se esiste già."""
     username = normalize_username(username)
-    if not valid_username(username):
-        raise SystemExit("Nome utente non valido: da 3 a 40 tra lettere, numeri, punto, trattino e trattino basso")
     password_hash = await hash_password(password)
     async with get_sessionmaker()() as session:
         user = await find_user(session, username)
+        # Un utente nato con un nome si può ancora reimpostare; per crearne uno serve l'email.
+        if user is None and not valid_email(username):
+            raise SystemExit("Email non valida")
         # Proprietario creato dalla migrazione per i dati già presenti: manca solo di nome e password.
         owner = (await session.execute(select(User).where(User.password_hash == NO_PASSWORD))).scalar_one_or_none()
         if owner is not None:
             if user is not None and user.id != owner.id:
-                raise SystemExit("Nome utente già usato")
+                raise SystemExit("Email già usata")
             owner.username = username
             owner.password_hash = password_hash
             user, action = owner, "admin_created"
             message = f"Amministratore {username} creato: dati e dispositivi già presenti sono suoi"
         elif user is None:
+            # Con un secondo utente i viaggi già salvati sembrerebbero spariti.
+            admins = await session.execute(select(User.username).where(User.is_admin, User.username.not_like("%@%")))
+            if (old := admins.scalars().first()) is not None:
+                raise SystemExit(f"L'amministratore {old} non ha ancora un'email: impostala con set-email {old} {username}")
             user = User(username=username, password_hash=password_hash, is_admin=True)
             session.add(user)
             await session.flush()
@@ -71,6 +76,23 @@ async def set_admin(username: str, password: str) -> None:
         session.add(audit(action, user_id=user.id))
         await session.commit()
     print(message)
+
+
+async def set_email(username: str, email: str) -> None:
+    """Imposta o corregge l'email di un utente: password, dati e dispositivi non cambiano."""
+    email = normalize_username(email)
+    if not valid_email(email):
+        raise SystemExit("Email non valida")
+    async with get_sessionmaker()() as session:
+        user = await find_user(session, normalize_username(username))
+        if user is None:
+            raise SystemExit("Utente non trovato")
+        if await find_user(session, email) is not None:
+            raise SystemExit("Email già usata")
+        user.username = email
+        session.add(audit("email_changed", user_id=user.id))
+        await session.commit()
+    print(f"Ora {username} accede con {email}")
 
 
 async def list_users() -> None:
@@ -121,7 +143,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="vdrive")
     commands = parser.add_subparsers(dest="command", required=True)
     admin = commands.add_parser("admin", help="Crea l'amministratore o ne reimposta la password")
-    admin.add_argument("username")
+    admin.add_argument("username", metavar="email")
+    email = commands.add_parser("set-email", help="Imposta o corregge l'email di un utente")
+    email.add_argument("username", metavar="attuale", help="Email o nome utente attuale")
+    email.add_argument("email", metavar="nuova")
     commands.add_parser("users", help="Elenca gli utenti")
     commands.add_parser("devices", help="Elenca i dispositivi")
     revoke = commands.add_parser("revoke", help="Revoca un dispositivo")
@@ -131,6 +156,8 @@ def main() -> None:
 
     if args.command == "admin":
         asyncio.run(set_admin(args.username, read_password()))
+    elif args.command == "set-email":
+        asyncio.run(set_email(args.username, args.email))
     elif args.command == "users":
         asyncio.run(list_users())
     elif args.command == "devices":

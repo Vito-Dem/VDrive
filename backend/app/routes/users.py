@@ -56,7 +56,7 @@ async def create_user(body: UserCreate, admin: AdminSession, session: Session) -
     try:
         await session.flush()
     except IntegrityError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Nome utente già usato") from error
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email già usata") from error
     session.add(audit("user_created", admin.device, user_id=user.id))
     await session.commit()
     return _user_out(user, [], admin)
