@@ -1,11 +1,12 @@
 export class AuthError extends Error {}
 
 export async function api(path, { method = 'GET', body } = {}) {
+  const file = body instanceof Blob;
   const response = await fetch(`/v1${path}`, {
     method,
     credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
+    headers: body ? { 'Content-Type': file ? 'application/pdf' : 'application/json' } : {},
+    body: body && !file ? JSON.stringify(body) : body,
   });
   if (response.status === 401) throw new AuthError('Sessione scaduta');
   if (!response.ok) {

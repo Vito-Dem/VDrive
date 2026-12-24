@@ -17,6 +17,7 @@ Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri ri
 | GET | `/trips/{id}/track` | Restituisce il percorso in GeoJSON |
 | POST/GET | `/dtc-events` | Salva o elenca gli errori |
 | POST/GET | `/fuel-logs` | Salva o elenca i rifornimenti. È obbligatoria solo la data; con due valori tra litri, prezzo al litro e spesa il terzo si calcola. Un invio ripetuto non modifica quello già salvato |
+| POST | `/fuel-logs/receipt` | Legge la ricevuta PDF Enilive inviata come corpo (`application/pdf`) e restituisce data, litri, prezzo e spesa, senza salvare |
 | PUT/DELETE | `/fuel-logs/{id}` | Modifica o elimina un rifornimento |
 | GET | `/stats?from=&to=` | Statistiche del periodo |
 | POST/GET | `/diagnostics/scans` | Salva o elenca le scansioni delle centraline fatte dal telefono |

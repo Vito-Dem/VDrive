@@ -23,6 +23,7 @@ pydantic==2.14.2
 pydantic-core==2.50.2
 pydantic-settings==2.16.4
 pyjwt==2.15.1
+pypdf==7.4.2
 python-dotenv==1.2.4
 pyyaml==6.0.3
 sqlalchemy[asyncio]==2.1.6

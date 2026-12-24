@@ -126,7 +126,9 @@ async def test_writes_cannot_touch_data_of_another_user(client: httpx.AsyncClien
         for method in methods
         if method != "get" and not path.startswith(ACCOUNT_PREFIXES)
     }
-    assert writes == {*attempts, ("delete", "/v1/data")}, "Aggiungi le nuove rotte a questo test"
+    # La lettura della ricevuta non tocca il database.
+    others = {("delete", "/v1/data"), ("post", "/v1/fuel-logs/receipt")}
+    assert writes == {*attempts, *others}, "Aggiungi le nuove rotte a questo test"
 
     assert (await client.request("DELETE", "/v1/data", headers=anna, json={"confirm": "CANCELLA TUTTO"})).status_code == 204
     assert all(rows == [] for rows in (await client.get("/v1/export", headers=anna)).json().values())

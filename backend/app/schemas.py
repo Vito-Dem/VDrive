@@ -210,6 +210,13 @@ class FuelLogIn(FuelLogValues):
     id: uuid.UUID
 
 
+class FuelReceiptOut(FuelLogValues):
+    """Dati letti da una ricevuta. Chilometri e pieno non ci sono: restano da indicare."""
+
+    odometer_km: None = Field(default=None, exclude=True)
+    full_tank: None = Field(default=None, exclude=True)
+
+
 class FuelLogOut(ApiModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 

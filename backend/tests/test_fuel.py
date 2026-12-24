@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -71,3 +72,70 @@ async def test_site_can_add_and_delete_only_from_its_own_origin(client: httpx.As
 
     client.cookies.clear()
     assert (await client.post("/v1/fuel-logs", headers=ORIGIN, json=entry)).status_code == 401
+
+
+RECEIPT = """RICEVUTA RIFORNIMENTO
+Esito transazione: Transazione Completata
+INDIRIZZO IMPIANTO Via di Prova 1
+QUANTITA' EROGATA (lt) 37.560
+TIPO DI CARBURANTE Gasolio
+IMPORTO CARBURANTE (E) 80.00
+DATA TRANSAZIONE 23/12/2026 02:03:22
+IMPORTO TOTALE (E) 85.0"""
+
+
+def pdf(text: str) -> bytes:
+    """PDF minimo con una riga di testo per ogni riga di `text`."""
+    lines = "".join(
+        "({}) Tj T* ".format(line.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)"))
+        for line in text.splitlines()
+    )
+    stream = f"BT /F1 12 Tf 14 TL 50 700 Td {lines}ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    content, offsets = "%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(content))
+        content += f"{number} 0 obj\n{body}\nendobj\n"
+    table = "".join(f"{offset:010} 00000 n \n" for offset in offsets)
+    trailer = f"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{len(content)}\n%%EOF"
+    return f"{content}xref\n0 6\n0000000000 65535 f \n{table}{trailer}".encode()
+
+
+async def test_receipt_is_read_without_saving(client: httpx.AsyncClient) -> None:
+    await web_login(client)
+    response = await client.post("/v1/fuel-logs/receipt", headers=ORIGIN, content=pdf(RECEIPT))
+    assert response.status_code == 200
+    # Ora italiana, e solo la spesa per il carburante.
+    values = response.json()
+    assert datetime.fromisoformat(values.pop("filled_at")) == datetime(2026, 12, 23, 1, 3, 22, tzinfo=UTC)
+    assert values == {"liters": 37.56, "price_eur_l": 2.13, "total_eur": 80}
+    assert (await client.get("/v1/fuel-logs")).json() == []
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"non un PDF",
+        pdf("Un altro documento"),
+        pdf(RECEIPT.replace("Completata", "Annullata")),
+        pdf(RECEIPT.replace("37.560", "9999")),
+        pdf(RECEIPT.replace("23/12/2026", "32/12/2026")),
+    ],
+)
+async def test_unusable_receipts_are_rejected(client: httpx.AsyncClient, content: bytes) -> None:
+    await web_login(client)
+    response = await client.post("/v1/fuel-logs/receipt", headers=ORIGIN, content=content)
+    assert response.status_code == 422 and isinstance(response.json()["detail"], str)
+
+
+async def test_receipt_requires_the_site_session(client: httpx.AsyncClient) -> None:
+    assert (await client.post("/v1/fuel-logs/receipt", headers=ORIGIN, content=pdf(RECEIPT))).status_code == 401
+    await web_login(client)
+    assert (await client.post("/v1/fuel-logs/receipt", content=pdf(RECEIPT))).status_code == 403
