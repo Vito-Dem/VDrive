@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -7,7 +7,7 @@ import pytest
 
 from tests.conftest import user_auth
 from tests.test_api import START
-from tests.test_web import ORIGIN, web_login
+from tests.test_web import ORIGIN, add_finished_trip, web_login
 
 EMPTY = {"liters": None, "price_eur_l": None, "total_eur": None, "odometer_km": None}
 
@@ -139,3 +139,19 @@ async def test_receipt_requires_the_site_session(client: httpx.AsyncClient) -> N
     assert (await client.post("/v1/fuel-logs/receipt", headers=ORIGIN, content=pdf(RECEIPT))).status_code == 401
     await web_login(client)
     assert (await client.post("/v1/fuel-logs/receipt", content=pdf(RECEIPT))).status_code == 403
+
+
+async def test_consumption_compares_refuels_with_trips(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    assert (await client.get("/v1/stats/consumption", headers=auth)).json() == {
+        "stretches": [], "real_liters_per_100km": None, "trip_liters_per_100km": None, "calibration_factor": None,
+    }  # fmt: skip
+    await add_finished_trip(client, auth)
+    for hours, liters in ((-1, 40), (1, 0.08)):
+        entry = log(filled_at=(START + timedelta(hours=hours)).isoformat(), liters=liters, price_eur_l=2)
+        assert (await client.post("/v1/fuel-logs", headers=auth, json=entry)).status_code == 200
+    result = (await client.get("/v1/stats/consumption", headers=auth)).json()
+    [stretch] = result["stretches"]
+    # Un minuto a 6 l/h: 0,1 litri stimati contro 0,08 messi.
+    assert (stretch["trips"], stretch["liters"], stretch["estimated_l"], stretch["issue"]) == (1, 0.08, 0.1, None)
+    assert result["calibration_factor"] == 0.8
+    assert result["real_liters_per_100km"] < result["trip_liters_per_100km"]

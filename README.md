@@ -4,7 +4,7 @@ App Android per statistiche, errori e percorsi dell'auto, con backend su server 
 
 - **App:** registra OBD e GPS sul telefono, mostra dati live, viaggi, mappe OpenStreetMap, statistiche, errori e rifornimenti.
 - **Backend:** FastAPI e PostgreSQL, con HTTPS, backup cifrati e test automatici.
-- **Sito web:** sullo stesso indirizzo del server, panoramica del periodo, viaggi con mappa e grafici, errori in sola lettura, rifornimenti da aggiungere e completare, anche importando la ricevuta PDF Enilive, più la gestione degli utenti.
+- **Sito web:** sullo stesso indirizzo del server, panoramica del periodo, viaggi con mappa e grafici, errori in sola lettura, rifornimenti da aggiungere e completare, anche importando la ricevuta PDF Enilive, consumi reali e stimati settimana per settimana, più la gestione degli utenti.
 - **OBD:** durante i viaggi solo lettura. Dalla schermata **Diagnosi** l'app cerca le centraline, ne legge gli errori e può cancellarli una centralina alla volta, a motore spento e con doppia conferma. Non scrive configurazioni e non esegue procedure. **Diagnosi → Esplora tutti i dati** elenca tutto ciò che le centraline rispondono, e lo salva in un file e sul server.
 
 Documentazione: [Windows e Cloudflare](docs/WINDOWS-CLOUDFLARE.md), [installazione](docs/INSTALLAZIONE.md), [sicurezza](docs/SICUREZZA.md), [API](docs/API.md), [piano](docs/PIANO.md).

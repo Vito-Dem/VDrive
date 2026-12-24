@@ -1,11 +1,14 @@
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Protocol
+from datetime import datetime, timedelta
+from typing import Literal, Protocol
 
 MAX_SAMPLE_GAP_SECONDS = 10.0
 IDLE_SPEED_KMH = 1.0
 DIESEL_AIR_FUEL_RATIO = 22.0
 DIESEL_GRAMS_PER_LITER = 832.0
+# Quanto i chilometri dei viaggi possono scostarsi dal contachilometri, e quanti possono non avere
+# il consumo, prima che un tratto non sia più confrontabile.
+MAX_DISTANCE_MISMATCH = 0.1
 
 
 class SampleLike(Protocol):
@@ -22,6 +25,31 @@ class FuelLogLike(Protocol):
     liters: float | None
     odometer_km: int | None
     full_tank: bool
+
+
+class RefuelLike(FuelLogLike, Protocol):
+    total_eur: float | None
+
+
+class TripLike(Protocol):
+    started_at: datetime
+    distance_km: float
+    fuel_l: float | None
+
+
+@dataclass(frozen=True)
+class Stretch:
+    """Da un pieno al successivo: i litri messi alla fine sono quelli consumati nel tratto."""
+
+    start: datetime
+    end: datetime
+    trips: int
+    distance_km: float
+    liters: float | None
+    total_eur: float | None
+    estimated_l: float | None
+    # Perché i litri messi e quelli stimati non si possono confrontare.
+    issue: Literal["liters", "trips", "estimate"] | None
 
 
 @dataclass(frozen=True)
@@ -108,3 +136,55 @@ def real_liters_per_100km(logs: list[FuelLogLike]) -> float | None:
             previous_km = log.odometer_km
             since_previous = 0.0
     return round(liters / distance * 100, 2) if distance else None
+
+
+def _total(values: list[float | None]) -> float | None:
+    """Somma, sconosciuta se manca anche un solo valore."""
+    known = [value for value in values if value is not None]
+    return sum(known) if len(known) == len(values) else None
+
+
+def refuel_stretches(logs: list[RefuelLike], trips: list[TripLike]) -> list[Stretch]:
+    """Confronta, tra un pieno e il successivo, i litri messi con quelli stimati dai viaggi."""
+    ordered = sorted(logs, key=lambda log: log.filled_at)
+    full = [index for index, log in enumerate(ordered) if log.full_tank]
+    first_trip = min((trip.started_at for trip in trips), default=None)
+    stretches = []
+    for first, last in zip(full, full[1:]):
+        start, end = ordered[first], ordered[last]
+        refuels = ordered[first + 1 : last + 1]
+        driven = [trip for trip in trips if start.filled_at <= trip.started_at < end.filled_at]
+        distance = sum(trip.distance_km for trip in driven)
+        measured = [trip for trip in driven if trip.fuel_l is not None]
+        measured_km = sum(trip.distance_km for trip in measured)
+        estimated = sum(trip.fuel_l or 0 for trip in measured) or None
+        liters = _total([log.liters for log in refuels])
+
+        odometer = None
+        if start.odometer_km is not None and end.odometer_km is not None and end.odometer_km > start.odometer_km:
+            odometer = end.odometer_km - start.odometer_km
+        # Prima del primo viaggio l'app non registrava: quei chilometri mancano.
+        recorded = first_trip is not None and first_trip <= start.filled_at + timedelta(days=1)
+        if odometer is not None and abs(odometer - distance) > odometer * MAX_DISTANCE_MISMATCH:
+            recorded = False
+
+        issue: Literal["liters", "trips", "estimate"] | None = None
+        if liters is None:
+            issue = "liters"
+        elif not recorded or not distance:
+            issue = "trips"
+        elif estimated is None or measured_km < distance * (1 - MAX_DISTANCE_MISMATCH):
+            issue = "estimate"
+        stretches.append(
+            Stretch(
+                start=start.filled_at,
+                end=end.filled_at,
+                trips=len(driven),
+                distance_km=round(odometer if odometer is not None else distance, 2),
+                liters=round(liters, 2) if liters is not None else None,
+                total_eur=_total([log.total_eur for log in refuels]),
+                estimated_l=round(estimated, 2) if estimated is not None else None,
+                issue=issue,
+            )
+        )
+    return stretches

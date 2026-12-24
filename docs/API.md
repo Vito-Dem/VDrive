@@ -26,6 +26,7 @@ Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri ri
 | POST/GET | `/diagnostics/explorations/{id}/entries` | Salva fino a 1.000 dati letti, oppure li elenca (filtro `ecu`) |
 | GET | `/diagnostics/explorations` | Elenca le esplorazioni con il numero di dati |
 | GET | `/stats/series?from=&to=&bucket=&tz=` | Totali per giorno, settimana o mese, nel fuso indicato (predefinito `Europe/Rome`) |
+| GET | `/stats/consumption` | Litri messi e litri stimati tra un pieno e l'altro, consumo reale e fattore di correzione della stima |
 | GET | `/stats/distribution?from=&to=&tz=` | Tempo per fascia di velocità e di giri, viaggi per giorno e ora |
 | GET | `/trips/{id}/samples?points=` | Serie temporali del viaggio per i grafici, senza coordinate |
 | POST | `/web/login` | Accesso del sito con email e password: imposta il cookie |
