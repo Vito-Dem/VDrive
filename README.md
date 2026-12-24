@@ -11,7 +11,7 @@ Documentazione: [Windows e Cloudflare](docs/WINDOWS-CLOUDFLARE.md), [installazio
 
 ## Installare l'app
 
-GitHub Actions compila l'APK a ogni modifica in `android/`. Apri la build riuscita più recente in **Actions**, scarica **VDrive-apk** da **Artifacts**, estrai lo zip e installa l'APK. Serve Android 13 o superiore.
+GitHub Actions compila l'APK a ogni modifica in `android/`. Quelle di `main` finiscono in **Releases**: la prima volta scarica `VDrive.apk` e installalo, poi basta **Altro → Impostazioni → Cerca e installa aggiornamenti**. Serve Android 13 o superiore e la firma stabile descritta in `docs/INSTALLAZIONE.md`. Aggiorna prima il server e poi l'app.
 
 ## Sito web delle statistiche
 

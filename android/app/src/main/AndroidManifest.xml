@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
 
+    <!-- Aggiornamento dell'app dalle impostazioni. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/backup_rules"
@@ -47,5 +51,9 @@
             android:name=".recording.RecordingService"
             android:exported="false"
             android:foregroundServiceType="location|connectedDevice" />
+
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
     </application>
 </manifest>
