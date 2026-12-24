@@ -66,7 +66,7 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
-    implementation("org.maplibre.gl:android-sdk:11.8.8")
+    implementation("org.maplibre.gl:android-sdk:13.8.0")
     ksp("androidx.room:room-compiler:2.8.5")
 
     testImplementation("junit:junit:4.13.2")
