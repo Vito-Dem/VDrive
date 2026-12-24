@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -64,12 +65,12 @@ async def stats_series(
                    sum(s.fuel_l) AS fuel_l,
                    sum(CASE WHEN s.fuel_l IS NOT NULL THEN s.distance_km ELSE 0 END) AS fuel_km
             FROM trips t JOIN trip_stats s ON s.trip_id = t.id
-            WHERE t.started_at >= :start AND t.started_at < :end
+            WHERE t.user_id = :user_id AND t.started_at >= :start AND t.started_at < :end
             GROUP BY 1
             ORDER BY 1
             """
         ),
-        {"bucket": bucket, "tz": tz, "start": start, "end": end},
+        {"user_id": device.user_id, "bucket": bucket, "tz": tz, "start": start, "end": end},
     )
     return [
         SeriesPoint(
@@ -86,14 +87,16 @@ async def stats_series(
     ]
 
 
-async def _bands(session: Session, column: ColumnElement[float], limits: list[int], start: datetime, end: datetime) -> list[int]:
+async def _bands(
+    session: Session, user_id: uuid.UUID, column: ColumnElement[float], limits: list[int], start: datetime, end: datetime
+) -> list[int]:
     counts = [0] * (len(limits) + 1)
     band = func.width_bucket(column, cast(limits, ARRAY(Float))).label("band")
     query = (
         select(band, func.count().label("samples"))
         .select_from(Sample)
         .join(Trip, Trip.id == Sample.trip_id)
-        .where(Trip.started_at >= start, Trip.started_at < end, column.is_not(None))
+        .where(Trip.user_id == user_id, Trip.started_at >= start, Trip.started_at < end, column.is_not(None))
         .group_by(text("1"))
     )
     for row in await session.execute(query):
@@ -110,9 +113,10 @@ async def stats_distribution(
     tz: TimeZone = "Europe/Rome",
 ) -> DistributionOut:
     await _check_period(session, start, end, tz)
-    params = {"start": start, "end": end}
-    speed = await _bands(session, func.coalesce(Sample.obd_speed_kmh, Sample.gps_speed_kmh), SPEED_BANDS, start, end)
-    rpm = await _bands(session, Sample.rpm, RPM_BANDS, start, end)
+    params = {"user_id": device.user_id, "start": start, "end": end}
+    speed_column = func.coalesce(Sample.obd_speed_kmh, Sample.gps_speed_kmh)
+    speed = await _bands(session, device.user_id, speed_column, SPEED_BANDS, start, end)
+    rpm = await _bands(session, device.user_id, Sample.rpm, RPM_BANDS, start, end)
     slots = await session.execute(
         text(
             """
@@ -121,7 +125,7 @@ async def stats_distribution(
                    count(*) AS trips,
                    coalesce(sum(s.distance_km), 0) AS distance_km
             FROM trips t LEFT JOIN trip_stats s ON s.trip_id = t.id
-            WHERE t.started_at >= :start AND t.started_at < :end
+            WHERE t.user_id = :user_id AND t.started_at >= :start AND t.started_at < :end
             GROUP BY 1, 2
             """
         ),

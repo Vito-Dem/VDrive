@@ -85,7 +85,7 @@ async def test_clear_events_are_logged_and_audited(client: httpx.AsyncClient, au
 
 async def test_web_can_read_but_not_write_diagnostics(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
     assert (await client.post("/v1/diagnostics/scans", headers=auth, json=scan_body())).status_code == 200
-    await web_login(client)
+    await web_login(client, "vito")
     assert len((await client.get("/v1/diagnostics/scans")).json()) == 1
     assert (await client.post("/v1/diagnostics/clears", json=clear_body())).status_code == 401
 

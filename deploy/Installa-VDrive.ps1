@@ -18,6 +18,13 @@ function Protect-File([string]$Path) {
     & icacls $target /inheritance:r /grant:r "${env:USERNAME}:F" | Out-Null
 }
 
+function Read-Secret([string]$Prompt) {
+    $secure = Read-Host $Prompt -AsSecureString
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer).Trim() }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+}
+
 function Invoke-Compose {
     & docker compose -f compose.yml -f compose.cloudflare.yml @args
     if ($LASTEXITCODE -ne 0) { throw "Comando Docker non riuscito: $args" }
@@ -31,10 +38,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if (-not (Test-Path '.env')) {
-    $secure = Read-Host 'Incolla il token del tunnel Cloudflare' -AsSecureString
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-    try { $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer).Trim() }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+    $token = Read-Secret 'Incolla il token del tunnel Cloudflare'
     if ($token.Length -lt 40) { throw 'Il token sembra incompleto.' }
 
     $lines = @(
@@ -47,6 +51,19 @@ if (-not (Test-Path '.env')) {
     Write-Unix '.env' (($lines -join "`n") + "`n")
     Protect-File '.env'
 }
+# Dati per "password dimenticata": si compilano a mano nel file .env.
+$envPath = Join-Path $PSScriptRoot '.env'
+$envText = [IO.File]::ReadAllText($envPath).TrimEnd()
+$mailKeys = 'VDRIVE_PUBLIC_URL', 'VDMAIL_CLIENT_ID', 'VDMAIL_CLIENT_SECRET'
+$missing = @($mailKeys | Where-Object { $envText -notmatch "(?m)^$_=" })
+if ($missing) {
+    $envText = (@($envText) + ($missing | ForEach-Object { "$_=" })) -join "`n"
+    Write-Unix '.env' "$envText`n"
+}
+if (@($mailKeys | Where-Object { $envText -notmatch "(?m)^$_=[^\s]" })) {
+    Write-Host 'Password dimenticata non attiva: compila VDRIVE_PUBLIC_URL, VDMAIL_CLIENT_ID e VDMAIL_CLIENT_SECRET in deploy\.env e rilancia.' -ForegroundColor Yellow
+}
+if (-not (& docker network ls --quiet --filter 'name=^vdmail$')) { throw 'Manca la rete Docker vdmail: avvia prima VdMail, poi rilancia questo file.' }
 if (-not (Test-Path 'backup.key')) {
     Write-Unix 'backup.key' ((New-Secret 48) + "`n")
     Protect-File 'backup.key'
@@ -57,17 +74,24 @@ Invoke-Compose up -d --build
 
 Write-Host 'Attendo che il backend sia pronto...'
 $ready = $false
+# Finche l'API si avvia il controllo scrive errori: con 'Stop' PowerShell si fermerebbe al primo.
+$ErrorActionPreference = 'Continue'
 for ($attempt = 0; $attempt -lt 60; $attempt++) {
     & docker compose -f compose.yml -f compose.cloudflare.yml exec -T api python -c "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')" *> $null
     if ($LASTEXITCODE -eq 0) { $ready = $true; break }
     Start-Sleep -Seconds 2
 }
+$ErrorActionPreference = 'Stop'
 if (-not $ready) { throw 'Il backend non si e avviato. Controlla i container in Docker Desktop.' }
 
 Write-Host ''
 Write-Host 'Backend attivo.' -ForegroundColor Green
-Write-Host 'Codice per abbinare il telefono:'
-Invoke-Compose exec -T api python -m app.cli pair-code
+$users = & docker compose -f compose.yml -f compose.cloudflare.yml exec -T api python -m app.cli users
+if (-not ($users | Select-String -Pattern '\sadmin\s+attivo')) {
+    Write-Host 'Scegli email e password (almeno 10 caratteri) per entrare nel sito e nell app.'
+    $name = Read-Host 'Email'
+    Invoke-Compose exec api python -m app.cli admin $name
+}
 Write-Host ''
 Write-Host 'IMPORTANTE: copia il file backup.key in un posto sicuro fuori da questo PC.'
 Write-Host 'Senza quella chiave non potrai ripristinare i backup.'

@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # L'immagine Python arriva dopo le correzioni di Debian: le applico qui, come chiede la scansione Trivy.
@@ -10,7 +10,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && pip uninstall -y pip setuptools wheel \
-    && rm -rf /usr/local/lib/python3.13/ensurepip
+    && rm -rf /usr/local/lib/python3.15/ensurepip
 COPY alembic.ini .
 COPY migrations migrations
 COPY app app

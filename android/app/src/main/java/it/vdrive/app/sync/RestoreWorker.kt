@@ -57,7 +57,7 @@ class RestoreWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     private val api = ApiClient(context)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (!TokenVault(applicationContext).isPaired) return@withContext Result.success()
+        if (!TokenVault(applicationContext).isConnected) return@withContext Result.success()
         try {
             val trips = restoreTrips()
             restoreRecords()
@@ -65,7 +65,7 @@ class RestoreWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             AppStore.log(applicationContext, "Ripristino dal server completato: $trips viaggi")
             Result.success()
         } catch (error: SessionExpiredException) {
-            RestoreState.set("Ripristino non riuscito: abbina di nuovo il telefono")
+            RestoreState.set("Ripristino non riuscito: accedi di nuovo")
             Result.failure()
         } catch (error: IOException) {
             RestoreState.set("Ripristino interrotto: riprovo quando il server è raggiungibile")

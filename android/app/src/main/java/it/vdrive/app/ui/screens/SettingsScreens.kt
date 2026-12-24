@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -51,9 +52,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,11 +69,16 @@ import it.vdrive.app.AppStore
 import it.vdrive.app.data.DataExport
 import it.vdrive.app.data.VDriveDatabase
 import it.vdrive.app.data.ZoneEntity
+import it.vdrive.app.recording.LiveState
+import it.vdrive.app.recording.RecorderState
 import it.vdrive.app.recording.RecordingService
 import it.vdrive.app.sync.ApiClient
+import it.vdrive.app.sync.Login
+import it.vdrive.app.sync.LoginException
 import it.vdrive.app.sync.RestoreScheduler
 import it.vdrive.app.sync.RestoreState
 import it.vdrive.app.sync.SyncScheduler
+import it.vdrive.app.sync.SyncState
 import it.vdrive.app.sync.TokenVault
 import it.vdrive.app.ui.EmptyMessage
 import it.vdrive.app.ui.ScreenColumn
@@ -82,6 +95,9 @@ import java.util.UUID
 
 private const val PRIVATE_ZONE_RADIUS_M = 300.0
 private const val MAX_LOG_LINES = 200
+
+/** Accesso riuscito con un utente diverso da quello dei dati sul telefono, in attesa di conferma. */
+private class OtherUserLogin(val login: Login, val previousUser: String, val unsyncedTrips: Int)
 
 private fun Context.granted(permission: String) =
     checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -328,16 +344,20 @@ private fun lastLocation(context: Context): Location? {
 fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
     val vault = remember { TokenVault(context) }
     val database = remember { VDriveDatabase.get(context) }
     val zones by remember { database.records().observeZones() }.collectAsStateWithLifecycle(emptyList())
-    var paired by remember { mutableStateOf(vault.isPaired) }
+    var connected by remember { mutableStateOf(vault.isConnected && !vault.expired) }
     var serverUrl by remember { mutableStateOf(vault.serverUrl.orEmpty()) }
-    var code by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf(vault.username.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var otherUser by remember { mutableStateOf<OtherUserLogin?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val restoreStatus by RestoreState.message.collectAsStateWithLifecycle()
+    val syncStatus by SyncState.message.collectAsStateWithLifecycle()
 
     fun work(action: () -> String) {
         busy = true
@@ -345,15 +365,27 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
             message = withContext(Dispatchers.IO) {
                 try {
                     action()
+                } catch (error: LoginException) {
+                    error.message ?: "Accesso non riuscito"
                 } catch (error: IOException) {
                     "Server non raggiungibile o richiesta rifiutata"
                 } catch (error: IllegalArgumentException) {
                     error.message ?: "Dati non validi"
                 }
             }
-            paired = vault.isPaired
+            connected = vault.isConnected && !vault.expired
             busy = false
         }
+    }
+
+    fun finishLogin(login: Login): String {
+        ApiClient(context).accept(login)
+        password = ""
+        SyncScheduler.syncNow(context)
+        // Telefono nuovo o app reinstallata: i viaggi sul server tornano nell'app.
+        if (database.trips().count() > 0) return "Accesso riuscito"
+        RestoreScheduler.restore(context)
+        return "Accesso riuscito: ripristino i dati dal server"
     }
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -379,11 +411,18 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
         }
         VCard {
             CardTitle("Server")
-            if (paired) {
+            if (connected) {
                 SecondaryText(vault.serverUrl.orEmpty())
+                vault.username?.let { SecondaryText("Utente: $it") }
                 val last = AppStore.lastSync(context)
                 SecondaryText(last?.let { "Ultima sincronizzazione: ${formatDay(it)} ${formatTime(it)}" } ?: "Non ancora sincronizzato")
-                AppStore.syncError(context)?.let { Text(it, color = VDriveColors.Warning) }
+                // Durante un invio l'errore salvato è quello del tentativo precedente: non va mostrato.
+                val syncing = syncStatus
+                if (syncing != null) {
+                    SecondaryText(syncing)
+                } else {
+                    AppStore.syncError(context)?.let { Text(it, color = VDriveColors.Warning) }
+                }
                 PrimaryAction("Sincronizza ora", enabled = !busy) {
                     SyncScheduler.syncNow(context)
                     message = "Sincronizzazione richiesta"
@@ -401,15 +440,21 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         work {
-                            ApiClient(context).unpair()
-                            "Telefono scollegato dal server"
+                            ApiClient(context).logout()
+                            "Sei uscito: i viaggi restano sul telefono"
                         }
                     },
                 ) {
-                    Text("Scollega dal server")
+                    Text("Esci")
                 }
             } else {
-                SecondaryText("Il codice si genera sul server e scade dopo pochi minuti.")
+                SecondaryText(
+                    if (vault.expired) {
+                        "La sessione non è più valida: accedi di nuovo. I viaggi sul telefono non si perdono."
+                    } else {
+                        "Usa lo stesso account del sito. Lo crea l'amministratore del server."
+                    },
+                )
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it },
@@ -418,25 +463,52 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    label = { Text("Codice di abbinamento") },
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Email") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Email,
+                    ),
+                    modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
                 )
-                PrimaryAction("Abbina", enabled = !busy && serverUrl.isNotBlank() && code.isNotBlank()) {
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
+                )
+                val complete = serverUrl.isNotBlank() && username.isNotBlank() && password.isNotEmpty()
+                PrimaryAction("Accedi", enabled = !busy && complete) {
                     work {
-                        ApiClient(context).pair(serverUrl, code)
-                        code = ""
-                        SyncScheduler.syncNow(context)
-                        // Telefono nuovo o app reinstallata: i viaggi sul server tornano nell'app.
-                        if (database.trips().count() == 0) {
-                            RestoreScheduler.restore(context)
-                            "Telefono abbinato: ripristino i dati dal server"
+                        val login = ApiClient(context).login(serverUrl, username, password)
+                        if (vault.ownerId == null || vault.ownerId == login.userId) {
+                            finishLogin(login)
                         } else {
-                            "Telefono abbinato"
+                            // I dati sul telefono sono di un altro utente: non devono finire sul nuovo account.
+                            otherUser = OtherUserLogin(login, vault.username.orEmpty(), database.trips().unsyncedCount())
+                            "Conferma il cambio di utente"
                         }
                     }
+                }
+                TextButton(
+                    enabled = serverUrl.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        message = try {
+                            uriHandler.openUri(ApiClient.forgotPasswordUrl(serverUrl))
+                            null
+                        } catch (error: IllegalArgumentException) {
+                            error.message ?: "Indirizzo non valido"
+                        }
+                    },
+                ) {
+                    Text("Password dimenticata?")
                 }
             }
         }
@@ -484,6 +556,50 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
         message?.let { EmptyMessage("Stato", it) }
     }
 
+    otherUser?.let { pending ->
+        fun cancel() {
+            otherUser = null
+            work {
+                ApiClient(context).discard(pending.login)
+                "Accesso annullato: i dati sul telefono non sono cambiati"
+            }
+        }
+        AlertDialog(
+            onDismissRequest = ::cancel,
+            title = { Text("Cambiare utente?") },
+            text = {
+                val lost = when (pending.unsyncedTrips) {
+                    0 -> "I suoi viaggi sono già sul server."
+                    1 -> "Un viaggio non è ancora sul server e andrà perso."
+                    else -> "${pending.unsyncedTrips} viaggi non sono ancora sul server e andranno persi."
+                }
+                Text(
+                    "Sul telefono ci sono i dati di ${pending.previousUser}. Per entrare come " +
+                        "${pending.login.username} vengono cancellati dal telefono, zone private comprese. $lost",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        otherUser = null
+                        work {
+                            if (LiveState.data.value.state != RecorderState.Idle) {
+                                ApiClient(context).discard(pending.login)
+                                "Termina il viaggio in corso prima di cambiare utente"
+                            } else {
+                                database.clearAllTables()
+                                finishLogin(pending.login)
+                            }
+                        }
+                    },
+                ) {
+                    Text("Cancella e accedi", color = VDriveColors.RedText)
+                }
+            },
+            dismissButton = { TextButton(onClick = ::cancel) { Text("Annulla") } },
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -494,7 +610,7 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                     onClick = {
                         confirmDelete = false
                         work {
-                            if (vault.isPaired) ApiClient(context).deleteServerData()
+                            if (vault.isConnected) ApiClient(context).deleteServerData()
                             database.trips().deleteAll()
                             database.records().deleteDriveData()
                             "Dati cancellati"

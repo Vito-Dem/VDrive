@@ -1,6 +1,8 @@
 alembic
+argon2-cffi
 asyncpg
 fastapi
+httpx
 pydantic-settings
 pyjwt
 sqlalchemy[asyncio]

@@ -1,7 +1,9 @@
 import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
 
@@ -10,7 +12,7 @@ from app.config import get_settings
 _ALGORITHM = "HS256"
 _AUDIENCE = "vdrive-api"
 _WEB_AUDIENCE = "vdrive-web"
-_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_RESET_AUDIENCE = "vdrive-reset"
 
 
 def hash_secret(value: str) -> str:
@@ -22,33 +24,30 @@ def new_refresh_token() -> str:
     return secrets.token_urlsafe(48)
 
 
-def new_pairing_code() -> str:
-    code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(12))
-    return f"{code[:4]}-{code[4:8]}-{code[8:]}"
-
-
-def normalize_pairing_code(value: str) -> str:
-    clean = value.upper().replace("-", "").replace(" ", "")
-    return f"{clean[:4]}-{clean[4:8]}-{clean[8:]}"
-
-
-def _create_token(device_id: uuid.UUID, audience: str, lifetime: timedelta) -> str:
+def _create_token(subject: uuid.UUID, audience: str, lifetime: timedelta, **claims: str) -> str:
     now = datetime.now(UTC)
-    payload = {"sub": str(device_id), "aud": audience, "iat": now, "exp": now + lifetime}
+    payload = {**claims, "sub": str(subject), "aud": audience, "iat": now, "exp": now + lifetime}
     return jwt.encode(payload, get_settings().jwt_secret, algorithm=_ALGORITHM)
 
 
-def _read_token(token: str, audience: str) -> uuid.UUID | None:
+def _read_claims(token: str, audience: str) -> dict[str, Any] | None:
     try:
-        payload = jwt.decode(
+        return jwt.decode(
             token,
             get_settings().jwt_secret,
             algorithms=[_ALGORITHM],
             audience=audience,
             options={"require": ["exp", "sub", "aud"]},
         )
-        return uuid.UUID(payload["sub"])
-    except (jwt.InvalidTokenError, ValueError):
+    except jwt.InvalidTokenError:
+        return None
+
+
+def _read_token(token: str, audience: str) -> uuid.UUID | None:
+    claims = _read_claims(token, audience)
+    try:
+        return uuid.UUID(claims["sub"]) if claims else None
+    except ValueError:
         return None
 
 
@@ -67,3 +66,22 @@ def create_web_token(device_id: uuid.UUID) -> str:
 
 def read_web_token(token: str) -> uuid.UUID | None:
     return _read_token(token, _WEB_AUDIENCE)
+
+
+def _account_state(username: str, password_hash: str) -> str:
+    return hmac.new(get_settings().jwt_secret.encode(), f"{username}\n{password_hash}".encode(), "sha256").hexdigest()
+
+
+def create_reset_token(user_id: uuid.UUID, username: str, password_hash: str) -> str:
+    """Link di recupero: è legato a email e password attuali, quindi smette di valere appena una cambia."""
+    lifetime = timedelta(seconds=get_settings().reset_token_seconds)
+    return _create_token(user_id, _RESET_AUDIENCE, lifetime, state=_account_state(username, password_hash))
+
+
+def read_reset_token(token: str) -> uuid.UUID | None:
+    return _read_token(token, _RESET_AUDIENCE)
+
+
+def reset_token_matches(token: str, username: str, password_hash: str) -> bool:
+    claims = _read_claims(token, _RESET_AUDIENCE)
+    return claims is not None and hmac.compare_digest(str(claims.get("state")), _account_state(username, password_hash))

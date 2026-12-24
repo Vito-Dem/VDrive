@@ -3,16 +3,17 @@ from datetime import timedelta
 import httpx
 
 from app.deps import WEB_COOKIE
-from tests.conftest import create_code
+from tests.conftest import PASSWORD, create_user
 from tests.test_api import START, create_trip, sample
 
 ORIGIN = {"Origin": "https://testserver"}
 
 
-async def web_login(client: httpx.AsyncClient) -> httpx.Response:
-    # Codice diverso da quello della fixture del telefono, che può essere già stato creato.
-    code = await create_code("WXYZ-WXYZ-WXYZ")
-    return await client.post("/v1/web/login", headers=ORIGIN, json={"code": code, "device_name": "Web · test"})
+async def web_login(client: httpx.AsyncClient, username: str = "web", is_admin: bool = False) -> httpx.Response:
+    # Utente diverso da quello della fixture del telefono, "vito": passarlo per vederne i dati.
+    await create_user(username, is_admin=is_admin)
+    body = {"username": username, "password": PASSWORD, "device_name": "Web · test"}
+    return await client.post("/v1/web/login", headers=ORIGIN, json=body)
 
 
 async def add_finished_trip(client: httpx.AsyncClient, auth: dict[str, str], count: int = 61) -> str:
@@ -35,20 +36,22 @@ async def test_login_sets_a_strict_cookie_that_reads_data(client: httpx.AsyncCli
     session = await client.get("/v1/web/session")
     assert session.status_code == 200
     assert session.json()["device_name"] == "Web · test"
+    assert session.json()["username"] == "web"
+    assert session.json()["is_admin"] is False
     assert (await client.get("/v1/trips")).status_code == 200
 
 
 async def test_login_requires_same_origin(client: httpx.AsyncClient) -> None:
-    code = await create_code()
-    missing = await client.post("/v1/web/login", json={"code": code})
-    other = await client.post("/v1/web/login", headers={"Origin": "https://evil.example"}, json={"code": code})
+    body = {"username": await create_user(), "password": PASSWORD}
+    missing = await client.post("/v1/web/login", json=body)
+    other = await client.post("/v1/web/login", headers={"Origin": "https://evil.example"}, json=body)
     assert missing.status_code == other.status_code == 403
-    # Il codice non è stato consumato dai tentativi rifiutati.
-    assert (await client.post("/v1/web/login", headers=ORIGIN, json={"code": code})).status_code == 204
+    assert (await client.post("/v1/web/login", headers=ORIGIN, json=body)).status_code == 204
 
 
-async def test_login_rejects_wrong_code(client: httpx.AsyncClient) -> None:
-    response = await client.post("/v1/web/login", headers=ORIGIN, json={"code": "ZZZZ-ZZZZ-ZZZZ"})
+async def test_login_rejects_wrong_password(client: httpx.AsyncClient) -> None:
+    body = {"username": await create_user(), "password": "password-sbagliata"}
+    response = await client.post("/v1/web/login", headers=ORIGIN, json=body)
     assert response.status_code == 401
     assert WEB_COOKIE not in response.cookies
 

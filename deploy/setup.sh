@@ -11,6 +11,7 @@ if [ -e .env ]; then
 fi
 {
     echo "VDRIVE_DOMAIN=$domain"
+    echo "VDRIVE_PUBLIC_URL=https://$domain"
     echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
     echo "VDRIVE_APP_DB_PASSWORD=$(openssl rand -hex 32)"
     echo "VDRIVE_JWT_SECRET=$(openssl rand -hex 48)"
