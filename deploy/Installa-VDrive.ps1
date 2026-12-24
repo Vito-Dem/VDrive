@@ -74,11 +74,14 @@ Invoke-Compose up -d --build
 
 Write-Host 'Attendo che il backend sia pronto...'
 $ready = $false
+# Finche l'API si avvia il controllo scrive errori: con 'Stop' PowerShell si fermerebbe al primo.
+$ErrorActionPreference = 'Continue'
 for ($attempt = 0; $attempt -lt 60; $attempt++) {
     & docker compose -f compose.yml -f compose.cloudflare.yml exec -T api python -c "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')" *> $null
     if ($LASTEXITCODE -eq 0) { $ready = $true; break }
     Start-Sleep -Seconds 2
 }
+$ErrorActionPreference = 'Stop'
 if (-not $ready) { throw 'Il backend non si e avviato. Controlla i container in Docker Desktop.' }
 
 Write-Host ''
