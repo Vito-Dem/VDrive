@@ -15,24 +15,28 @@ class Base(DeclarativeBase):
     type_annotation_map = {datetime: DateTime(timezone=True), uuid.UUID: UUID(as_uuid=True)}
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    username: Mapped[str] = mapped_column(String(40), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    disabled_at: Mapped[datetime | None]
+
+
 class Device(Base):
+    """Telefono o browser collegato da un utente."""
+
     __tablename__ = "devices"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     name: Mapped[str] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     last_seen_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]
-
-
-class PairingCode(Base):
-    __tablename__ = "pairing_codes"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    expires_at: Mapped[datetime]
-    used_at: Mapped[datetime | None]
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
 class RefreshToken(Base):
@@ -53,6 +57,7 @@ class Trip(Base):
     __tablename__ = "trips"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), index=True)
     started_at: Mapped[datetime] = mapped_column(index=True)
     ended_at: Mapped[datetime | None]
@@ -99,6 +104,7 @@ class DtcEvent(Base):
     __table_args__ = (CheckConstraint("state IN ('stored', 'pending', 'permanent')", name="dtc_state"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     code: Mapped[str] = mapped_column(String(5), index=True)
     state: Mapped[str] = mapped_column(String(10))
     observed_at: Mapped[datetime] = mapped_column(index=True)
@@ -109,6 +115,7 @@ class FuelLog(Base):
     __tablename__ = "fuel_logs"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     filled_at: Mapped[datetime] = mapped_column(index=True)
     liters: Mapped[float] = mapped_column(Float)
     total_eur: Mapped[float | None] = mapped_column(Float)
@@ -122,6 +129,7 @@ class DiagnosticScan(Base):
     __tablename__ = "diagnostic_scans"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), index=True)
     started_at: Mapped[datetime] = mapped_column(index=True)
     finished_at: Mapped[datetime]
@@ -135,6 +143,7 @@ class ClearEvent(Base):
     __tablename__ = "clear_events"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), index=True)
     at: Mapped[datetime] = mapped_column(index=True)
     ecu_address: Mapped[int] = mapped_column(Integer)
@@ -152,6 +161,7 @@ class Exploration(Base):
     __tablename__ = "explorations"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), index=True)
     kind: Mapped[str] = mapped_column(String(10))
     ecu_address: Mapped[int | None] = mapped_column(Integer)
@@ -183,3 +193,13 @@ class AuditLog(Base):
     at: Mapped[datetime] = mapped_column(default=utc_now, index=True)
     action: Mapped[str] = mapped_column(String(50))
     device_id: Mapped[uuid.UUID | None]
+    user_id: Mapped[uuid.UUID | None]
+
+
+def audit(action: str, device: Device | None = None, user_id: uuid.UUID | None = None) -> AuditLog:
+    """Voce del registro: `user_id` indica l'utente coinvolto, se diverso da quello del dispositivo."""
+    return AuditLog(
+        action=action,
+        device_id=device.id if device else None,
+        user_id=user_id or (device.user_id if device else None),
+    )

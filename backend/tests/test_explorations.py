@@ -70,7 +70,7 @@ async def test_full_scan_progress_and_web_read_only(client: httpx.AsyncClient, a
     progressed = await client.put(url, headers=auth, json=header(kind="completa", ecu_address=0x10, next_identifier=0x0200))
     assert progressed.json()["next_identifier"] == 0x0200
 
-    await web_login(client)
+    await web_login(client, "vito")
     assert len((await client.get("/v1/diagnostics/explorations")).json()) == 1
     assert (await client.put(url, json=header())).status_code == 401
 

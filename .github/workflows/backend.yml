@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: vdrive
           POSTGRES_PASSWORD: test-only
@@ -49,6 +49,13 @@ jobs:
         run: alembic check
       - name: Test downgrade
         run: alembic downgrade base && alembic upgrade head
+      - name: Test that existing data goes to the owner
+        run: |
+          url=postgresql://vdrive:test-only@localhost:5432/vdrive_test
+          alembic downgrade 0003
+          psql -v ON_ERROR_STOP=1 "$url" -c "INSERT INTO fuel_logs VALUES (gen_random_uuid(), now(), 40, NULL, 1000, true)"
+          alembic upgrade head
+          test "$(psql -At "$url" -c "SELECT username FROM fuel_logs JOIN users ON users.id = user_id")" = admin
       - run: pytest -q
       - run: bandit -q -r app
       - run: pip-audit -r requirements.txt
@@ -57,24 +64,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Pull Docker Hub images through Google's mirror
+        run: |
+          config=/etc/docker/daemon.json
+          sudo test -s "$config" || echo '{}' | sudo tee "$config" >/dev/null
+          sudo jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' "$config" | sudo tee "$config.new" >/dev/null
+          sudo mv "$config.new" "$config"
+          sudo systemctl restart docker
+          docker info --format '{{.RegistryConfig.Mirrors}}'
       - name: Build image
         run: docker build -t vdrive-api:test backend
       - name: Scan image
         run: |
           docker save -o "$RUNNER_TEMP/image.tar" vdrive-api:test
-          docker run --rm -v "$RUNNER_TEMP:/scan:ro" aquasec/trivy:0.76.1 image \
+          docker run --rm -v "$RUNNER_TEMP:/scan:ro" ghcr.io/aquasecurity/trivy:0.76.1 image \
             --input /scan/image.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
 
   stack:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Pull Docker Hub images through Google's mirror
+        run: |
+          config=/etc/docker/daemon.json
+          sudo test -s "$config" || echo '{}' | sudo tee "$config" >/dev/null
+          sudo jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' "$config" | sudo tee "$config.new" >/dev/null
+          sudo mv "$config.new" "$config"
+          sudo systemctl restart docker
+          docker info --format '{{.RegistryConfig.Mirrors}}'
       - name: Start the full stack
         working-directory: deploy
         run: |
           ./setup.sh localhost
           docker compose up -d --build
-      - name: Test HTTPS, pairing, least privilege and backups
+      - name: Test HTTPS, login, least privilege and backups
         working-directory: deploy
         run: |
           for attempt in $(seq 1 60); do
@@ -88,9 +111,10 @@ jobs:
           if docker compose ps --format json | grep -q '"PublishedPort":5432'; then exit 1; fi
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/docs)" = 404
 
-          code=$(docker compose exec -T api python -m app.cli pair-code | sed -n 's/^Codice: //p')
+          password=$(openssl rand -hex 16)
+          echo "$password" | docker compose exec -T api python -m app.cli admin prova
           tokens=$(curl -skf -H 'Content-Type: application/json' \
-            -d "{\"code\":\"$code\",\"device_name\":\"CI\"}" https://localhost/v1/auth/pair)
+            -d "{\"username\":\"prova\",\"password\":\"$password\",\"device_name\":\"CI\"}" https://localhost/v1/auth/login)
           access=$(echo "$tokens" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
 
           trip=11111111-1111-4111-8111-111111111111
@@ -115,6 +139,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Pull Docker Hub images through Google's mirror
+        run: |
+          config=/etc/docker/daemon.json
+          sudo test -s "$config" || echo '{}' | sudo tee "$config" >/dev/null
+          sudo jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' "$config" | sudo tee "$config.new" >/dev/null
+          sudo mv "$config.new" "$config"
+          sudo systemctl restart docker
+          docker info --format '{{.RegistryConfig.Mirrors}}'
       - name: Start the Windows and Cloudflare variant
         working-directory: deploy
         run: |
@@ -142,8 +174,8 @@ jobs:
           $compose exec -T api python -c "$health"
           test -z "$($compose ps --format '{{.Publishers}}' | grep -E '0\.0\.0\.0|:::' || true)"
 
-          code=$($compose exec -T api python -m app.cli pair-code | sed -n 's/^Codice: //p')
-          test -n "$code"
+          openssl rand -hex 16 | $compose exec -T api python -m app.cli admin prova
+          $compose exec -T api python -m app.cli users | grep -q '^prova .*admin .*attivo'
           $compose run --rm backup once
           file=$(ls backups | head -1)
           test -n "$file"

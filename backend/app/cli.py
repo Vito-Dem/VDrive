@@ -1,33 +1,92 @@
 import argparse
 import asyncio
+import getpass
+import sys
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from app.config import get_settings
+from app.accounts import find_user, revoke_devices
 from app.db import get_sessionmaker
-from app.models import AuditLog, Device, PairingCode, Sample, Trip, TripStats
-from app.security import hash_secret, new_pairing_code
+from app.models import Device, Sample, Trip, TripStats, User, audit
+from app.passwords import MAX_PASSWORD, MIN_PASSWORD, NO_PASSWORD, hash_password, normalize_username, valid_username
 from app.stats import compute_trip_stats
 
 
-async def create_pairing_code() -> None:
-    settings = get_settings()
-    code = new_pairing_code()
-    expires_at = datetime.now(UTC) + timedelta(seconds=settings.pairing_code_seconds)
+def _password_problem(password: str) -> str | None:
+    if MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
+        return None
+    return f"La password deve avere da {MIN_PASSWORD} a {MAX_PASSWORD} caratteri"
+
+
+def read_password() -> str:
+    """Dal terminale la chiede finché non va bene, senza mostrarla; negli script la legge dallo standard input."""
+    if not sys.stdin.isatty():
+        password = sys.stdin.readline().rstrip("\r\n")
+        if problem := _password_problem(password):
+            raise SystemExit(problem)
+        return password
+    print(f"Almeno {MIN_PASSWORD} caratteri. Mentre scrivi non compare nulla: è normale.")
+    while True:
+        password = getpass.getpass("Password: ")
+        problem = _password_problem(password)
+        if problem is None and getpass.getpass("Ripeti la password: ") != password:
+            problem = "Le password non coincidono"
+        if problem is None:
+            return password
+        print(f"{problem}. Riprova.")
+
+
+async def set_admin(username: str, password: str) -> None:
+    """Crea l'amministratore, oppure reimposta la password e riattiva l'utente se esiste già."""
+    username = normalize_username(username)
+    if not valid_username(username):
+        raise SystemExit("Nome utente non valido: da 3 a 40 tra lettere, numeri, punto, trattino e trattino basso")
+    password_hash = await hash_password(password)
     async with get_sessionmaker()() as session:
-        session.add(PairingCode(code_hash=hash_secret(code), expires_at=expires_at))
-        session.add(AuditLog(action="pairing_code_created"))
+        user = await find_user(session, username)
+        # Proprietario creato dalla migrazione per i dati già presenti: manca solo di nome e password.
+        owner = (await session.execute(select(User).where(User.password_hash == NO_PASSWORD))).scalar_one_or_none()
+        if owner is not None:
+            if user is not None and user.id != owner.id:
+                raise SystemExit("Nome utente già usato")
+            owner.username = username
+            owner.password_hash = password_hash
+            user, action = owner, "admin_created"
+            message = f"Amministratore {username} creato: dati e dispositivi già presenti sono suoi"
+        elif user is None:
+            user = User(username=username, password_hash=password_hash, is_admin=True)
+            session.add(user)
+            await session.flush()
+            action = "admin_created"
+            message = f"Amministratore {username} creato"
+        else:
+            user.password_hash = password_hash
+            user.is_admin = True
+            user.disabled_at = None
+            await revoke_devices(session, user.id)
+            action = "password_reset"
+            message = f"Password di {username} reimpostata: i suoi dispositivi devono accedere di nuovo"
+        session.add(audit(action, user_id=user.id))
         await session.commit()
-    print(f"Codice: {code}\nScade: {expires_at.isoformat(timespec='seconds')}")
+    print(message)
+
+
+async def list_users() -> None:
+    async with get_sessionmaker()() as session:
+        for user in (await session.execute(select(User).order_by(User.username))).scalars():
+            role = "admin" if user.is_admin else "utente"
+            state = "disattivato" if user.disabled_at else "senza password" if user.password_hash == NO_PASSWORD else "attivo"
+            print(f"{user.username:40}  {role:6}  {state}")
 
 
 async def list_devices() -> None:
     async with get_sessionmaker()() as session:
-        for device in (await session.execute(select(Device).order_by(Device.created_at))).scalars():
+        query = select(Device, User.username).join(User, User.id == Device.user_id).order_by(Device.created_at)
+        for device, username in (await session.execute(query)).all():
             state = "revocato" if device.revoked_at else "attivo"
-            print(f"{device.id}  {state:8}  {device.name}  ultimo accesso: {device.last_seen_at}")
+            print(f"{device.id}  {state:8}  {username}  {device.name}  ultimo accesso: {device.last_seen_at}")
 
 
 async def revoke_device(device_id: uuid.UUID) -> None:
@@ -36,7 +95,7 @@ async def revoke_device(device_id: uuid.UUID) -> None:
         if device is None:
             raise SystemExit("Dispositivo non trovato")
         device.revoked_at = datetime.now(UTC)
-        session.add(AuditLog(action="device_revoked", device_id=device.id))
+        session.add(audit("device_revoked", device))
         await session.commit()
     print("Dispositivo revocato")
 
@@ -53,7 +112,7 @@ async def recompute_stats() -> None:
                 setattr(stats, name, value)
             stats.computed_at = datetime.now(UTC)
             session.add(stats)
-        session.add(AuditLog(action="stats_recomputed"))
+        session.add(audit("stats_recomputed"))
         await session.commit()
     print(f"Viaggi ricalcolati: {len(trips)}")
 
@@ -61,15 +120,19 @@ async def recompute_stats() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="vdrive")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("pair-code", help="Crea un codice monouso per abbinare il telefono")
+    admin = commands.add_parser("admin", help="Crea l'amministratore o ne reimposta la password")
+    admin.add_argument("username")
+    commands.add_parser("users", help="Elenca gli utenti")
     commands.add_parser("devices", help="Elenca i dispositivi")
     revoke = commands.add_parser("revoke", help="Revoca un dispositivo")
     revoke.add_argument("device_id", type=uuid.UUID)
     commands.add_parser("recompute-stats", help="Ricalcola le statistiche dei viaggi")
     args = parser.parse_args()
 
-    if args.command == "pair-code":
-        asyncio.run(create_pairing_code())
+    if args.command == "admin":
+        asyncio.run(set_admin(args.username, read_password()))
+    elif args.command == "users":
+        asyncio.run(list_users())
     elif args.command == "devices":
         asyncio.run(list_devices())
     elif args.command == "recompute-stats":

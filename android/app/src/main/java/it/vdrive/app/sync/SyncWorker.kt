@@ -36,13 +36,13 @@ object SyncScheduler {
 /** Invia a blocchi e ricorda il punto raggiunto, così riprende senza duplicare. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (!TokenVault(applicationContext).isPaired) return@withContext Result.success()
+        if (!TokenVault(applicationContext).isConnected) return@withContext Result.success()
         try {
             upload()
             AppStore.setLastSync(applicationContext, System.currentTimeMillis(), null)
             Result.success()
         } catch (error: SessionExpiredException) {
-            AppStore.setLastSync(applicationContext, null, "Abbina di nuovo il telefono")
+            AppStore.setLastSync(applicationContext, null, "Accedi di nuovo con nome utente e password")
             Result.failure()
         } catch (error: IOException) {
             AppStore.setLastSync(applicationContext, null, "Server non raggiungibile")

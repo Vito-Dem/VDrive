@@ -1,4 +1,5 @@
 alembic
+argon2-cffi
 asyncpg
 fastapi
 pydantic-settings
