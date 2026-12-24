@@ -210,6 +210,13 @@ class FuelLogIn(FuelLogValues):
     id: uuid.UUID
 
 
+class FuelReceiptOut(FuelLogValues):
+    """Dati letti da una ricevuta. Chilometri e pieno non ci sono: restano da indicare."""
+
+    odometer_km: None = Field(default=None, exclude=True)
+    full_tank: None = Field(default=None, exclude=True)
+
+
 class FuelLogOut(ApiModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
@@ -245,6 +252,30 @@ class SeriesPoint(ApiModel):
     average_kmh: float
     fuel_l: float | None
     liters_per_100km: float | None
+
+
+class StretchOut(ApiModel):
+    """Da un pieno al successivo. Con `issue` litri messi e stimati non sono confrontabili."""
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    start: AwareDatetime
+    end: AwareDatetime
+    trips: int
+    distance_km: float
+    liters: float | None
+    total_eur: float | None
+    estimated_l: float | None
+    issue: Literal["liters", "trips", "estimate"] | None
+
+
+class ConsumptionOut(ApiModel):
+    """I totali considerano solo i tratti confrontabili."""
+
+    stretches: list[StretchOut]
+    real_liters_per_100km: float | None
+    trip_liters_per_100km: float | None
+    calibration_factor: float | None
 
 
 class DistributionBand(ApiModel):

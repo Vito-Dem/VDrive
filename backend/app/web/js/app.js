@@ -2,6 +2,7 @@ import { AuthError, api } from './api.js';
 import { hideTooltip } from './charts.js';
 import { clear, h } from './dom.js';
 import { accountPage } from './pages/account.js';
+import { consumptionPage } from './pages/consumption.js';
 import { dataPage } from './pages/data.js';
 import { faultsPage } from './pages/faults.js';
 import { fuelPage } from './pages/fuel.js';
@@ -18,6 +19,7 @@ const NAV = [
   { path: '/errori', label: 'Errori' },
   { path: '/dati', label: 'Dati OBD' },
   { path: '/rifornimenti', label: 'Rifornimenti' },
+  { path: '/consumi', label: 'Consumi' },
 ];
 
 function parseHash() {
@@ -34,6 +36,7 @@ function resolve(path, params) {
     '/errori': { title: 'Errori', load: faultsPage },
     '/dati': { title: 'Dati OBD', load: () => dataPage(params) },
     '/rifornimenti': { title: 'Rifornimenti', load: () => fuelPage(render) },
+    '/consumi': { title: 'Consumi', load: () => consumptionPage(params) },
     '/account': { title: 'Account', load: () => accountPage(session, render) },
     ...(session.is_admin ? { '/utenti': { title: 'Utenti', load: () => usersPage(session, render) } } : {}),
   };

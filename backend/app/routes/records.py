@@ -1,7 +1,8 @@
+import asyncio
 import uuid
 from typing import Annotated, Any, TypeVar
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import AwareDatetime
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -19,6 +20,7 @@ from app.models import (
     TripStats,
     audit,
 )
+from app.receipts import ReceiptError, read_receipt
 from app.schemas import (
     ClearEventOut,
     DeleteDataRequest,
@@ -29,6 +31,7 @@ from app.schemas import (
     FuelLogIn,
     FuelLogOut,
     FuelLogValues,
+    FuelReceiptOut,
     StatsOut,
     StatsSummary,
 )
@@ -72,6 +75,16 @@ async def add_fuel_log(body: FuelLogIn, device: EditingDevice, session: Session)
     )
     await session.commit()
     return await get_owned(session, device, FuelLog, body.id, "Rifornimento non trovato")
+
+
+@router.post("/fuel-logs/receipt", response_model=FuelReceiptOut)
+async def read_fuel_receipt(request: Request, _: EditingDevice) -> FuelReceiptOut:
+    """Legge la ricevuta PDF inviata come corpo della richiesta, senza salvare nulla."""
+    content = await request.body()
+    try:
+        return await asyncio.to_thread(read_receipt, content)
+    except ReceiptError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
 
 
 @router.put("/fuel-logs/{log_id}", response_model=FuelLogOut)

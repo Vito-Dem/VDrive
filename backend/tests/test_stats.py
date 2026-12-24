@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from app.stats import compute_trip_stats, real_liters_per_100km
+from app.stats import compute_trip_stats, real_liters_per_100km, refuel_stretches
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -26,6 +26,7 @@ class Fill:
     odometer_km: int | None
     liters: float | None
     full_tank: bool = True
+    total_eur: float | None = None
 
     @property
     def filled_at(self) -> datetime:
@@ -94,3 +95,43 @@ def test_real_consumption_skips_stretches_with_unknown_liters() -> None:
     logs = [Fill(0, 1_000, 50), Fill(1, None, None), Fill(2, 2_000, 40), Fill(3, 2_500, 30)]
     assert real_liters_per_100km(logs) == 6.0
     assert real_liters_per_100km(logs[:3]) is None
+
+
+@dataclass
+class Drive:
+    day: float
+    distance_km: float
+    fuel_l: float | None
+
+    @property
+    def started_at(self) -> datetime:
+        return START + timedelta(days=self.day)
+
+
+def test_stretch_compares_added_and_estimated_liters() -> None:
+    logs = [Fill(0, None, 50, total_eur=99), Fill(5, None, 10, False, 20), Fill(10, None, 20, total_eur=40)]
+    drives = [Drive(0.5, 200, 16), Drive(6, 300, 24), Drive(11, 100, 8)]
+    [stretch] = refuel_stretches(logs, drives)
+    assert (stretch.trips, stretch.distance_km, stretch.liters, stretch.estimated_l) == (2, 500, 30, 40)
+    assert stretch.total_eur == 60
+    assert stretch.issue is None
+
+
+def test_stretch_with_missing_data_is_not_comparable() -> None:
+    drives = [Drive(0.5, 500, 40)]
+
+    def issue(logs: list[Fill], trips: list[Drive]) -> str | None:
+        [stretch] = refuel_stretches(logs, trips)
+        return stretch.issue
+
+    assert issue([Fill(0, None, 50), Fill(5, None, None, False), Fill(10, None, 20)], drives) == "liters"
+    # L'app ha iniziato a registrare a metà del tratto.
+    assert issue([Fill(0, None, 50), Fill(10, None, 30)], [Drive(5, 300, 24)]) == "trips"
+    assert issue([Fill(0, None, 50), Fill(10, None, 30)], []) == "trips"
+    assert issue([Fill(0, 1_000, 50), Fill(10, 1_800, 30)], drives) == "trips"
+    assert issue([Fill(0, 1_000, 50), Fill(10, 1_510, 30)], drives) is None
+    assert issue([Fill(0, None, 50), Fill(10, None, 30)], [*drives, Drive(3, 200, None)]) == "estimate"
+
+
+def test_stretches_need_two_full_tanks() -> None:
+    assert refuel_stretches([Fill(0, None, 50), Fill(5, None, 20, False)], [Drive(1, 100, 8)]) == []

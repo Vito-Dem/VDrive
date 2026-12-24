@@ -8,8 +8,16 @@ from sqlalchemy import ColumnElement, Float, cast, func, select, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from app.deps import CurrentDevice, Session
-from app.models import Sample, Trip
-from app.schemas import DistributionBand, DistributionOut, DrivingSlot, SeriesPoint
+from app.models import FuelLog, Sample, Trip, TripStats
+from app.schemas import (
+    ConsumptionOut,
+    DistributionBand,
+    DistributionOut,
+    DrivingSlot,
+    SeriesPoint,
+    StretchOut,
+)
+from app.stats import refuel_stretches
 
 router = APIRouter(prefix="/v1/stats", tags=["stats"])
 
@@ -85,6 +93,30 @@ async def stats_series(
         )
         for row in rows
     ]
+
+
+@router.get("/consumption", response_model=ConsumptionOut)
+async def stats_consumption(device: CurrentDevice, session: Session) -> ConsumptionOut:
+    """Litri messi e litri stimati tra un pieno e l'altro, su tutti i dati dell'utente."""
+    logs = (await session.execute(select(FuelLog).where(FuelLog.user_id == device.user_id))).scalars().all()
+    trips = (
+        await session.execute(
+            select(Trip.started_at, TripStats.distance_km, TripStats.fuel_l)
+            .join(TripStats, TripStats.trip_id == Trip.id)
+            .where(Trip.user_id == device.user_id)
+        )
+    ).all()
+    stretches = refuel_stretches(list(logs), list(trips))
+    usable = [item for item in stretches if item.issue is None]
+    distance = sum(item.distance_km for item in usable)
+    liters = sum(item.liters or 0 for item in usable)
+    estimated = sum(item.estimated_l or 0 for item in usable)
+    return ConsumptionOut(
+        stretches=[StretchOut.model_validate(item) for item in stretches],
+        real_liters_per_100km=round(liters / distance * 100, 2) if distance else None,
+        trip_liters_per_100km=round(estimated / distance * 100, 2) if distance else None,
+        calibration_factor=round(liters / estimated, 3) if estimated else None,
+    )
 
 
 async def _bands(

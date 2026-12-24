@@ -17,6 +17,7 @@ Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri ri
 | GET | `/trips/{id}/track` | Restituisce il percorso in GeoJSON |
 | POST/GET | `/dtc-events` | Salva o elenca gli errori |
 | POST/GET | `/fuel-logs` | Salva o elenca i rifornimenti. È obbligatoria solo la data; con due valori tra litri, prezzo al litro e spesa il terzo si calcola. Un invio ripetuto non modifica quello già salvato |
+| POST | `/fuel-logs/receipt` | Legge la ricevuta PDF Enilive inviata come corpo (`application/pdf`) e restituisce data, litri, prezzo e spesa, senza salvare |
 | PUT/DELETE | `/fuel-logs/{id}` | Modifica o elimina un rifornimento |
 | GET | `/stats?from=&to=` | Statistiche del periodo |
 | POST/GET | `/diagnostics/scans` | Salva o elenca le scansioni delle centraline fatte dal telefono |
@@ -25,6 +26,7 @@ Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri ri
 | POST/GET | `/diagnostics/explorations/{id}/entries` | Salva fino a 1.000 dati letti, oppure li elenca (filtro `ecu`) |
 | GET | `/diagnostics/explorations` | Elenca le esplorazioni con il numero di dati |
 | GET | `/stats/series?from=&to=&bucket=&tz=` | Totali per giorno, settimana o mese, nel fuso indicato (predefinito `Europe/Rome`) |
+| GET | `/stats/consumption` | Litri messi e litri stimati tra un pieno e l'altro, consumo reale e fattore di correzione della stima |
 | GET | `/stats/distribution?from=&to=&tz=` | Tempo per fascia di velocità e di giri, viaggi per giorno e ora |
 | GET | `/trips/{id}/samples?points=` | Serie temporali del viaggio per i grafici, senza coordinate |
 | POST | `/web/login` | Accesso del sito con email e password: imposta il cookie |

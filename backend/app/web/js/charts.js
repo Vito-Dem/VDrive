@@ -2,6 +2,7 @@
 import { clear, h, s } from './dom.js';
 
 const SERIES = 'var(--series-1)';
+const SERIES_COLORS = [SERIES, 'var(--series-2)'];
 // Rampa sequenziale blu per il tema scuro: dal valore basso, vicino alla superficie, al più chiaro.
 const RAMP = ['#104281', '#184f95', '#1c5cab', '#256abf', '#2a78d6', '#3987e5', '#5598e7', '#6da7ec', '#86b6ef'];
 
@@ -72,24 +73,38 @@ function roundedTopBar(x, y, width, height, baseline) {
 
 /* ---------- barre verticali (periodi) ---------- */
 
+// Legenda per i grafici con due serie, nello stesso ordine di `values`.
+export function seriesLegend(...labels) {
+  return h(
+    'div',
+    { class: 'legend series-legend' },
+    labels.map((label, index) => h('span', { class: 'legend-item' }, h('span', { class: 'legend-swatch', style: `background:${SERIES_COLORS[index]}` }), label)),
+  );
+}
+
+// Ogni elemento ha `value`, oppure `values` per affiancare due serie.
 export function barChart(container, { items, format, height = 220 }) {
   const margin = { top: 12, right: 4, bottom: 26, left: 48 };
   responsive(container, (width) => {
     const plotWidth = width - margin.left - margin.right;
     const plotHeight = height - margin.top - margin.bottom;
-    const values = items.map((item) => item.value ?? 0);
-    const ticks = niceTicks(0, Math.max(...values, 0));
+    const groups = items.map((item) => item.values ?? [item.value]);
+    const size = Math.max(1, ...groups.map((group) => group.length));
+    const ticks = niceTicks(0, Math.max(...groups.flat().map((value) => value ?? 0), 0));
     const top = ticks.at(-1);
     const y = (value) => margin.top + plotHeight - (value / top) * plotHeight;
     const band = plotWidth / Math.max(items.length, 1);
-    const barWidth = Math.max(2, Math.min(40, band - 2));
+    const barWidth = Math.max(2, Math.min(40, (band - 2) / size - (size - 1) * 2));
     const labelEvery = Math.ceil(items.length / Math.max(1, Math.floor(plotWidth / 64)));
     const baseline = y(0);
 
-    const bars = items.map((item, index) => {
-      if (item.value === null || item.value === undefined || item.value <= 0) return null;
-      const x = margin.left + index * band + (band - barWidth) / 2;
-      return s('path', { class: 'bar', d: roundedTopBar(x, y(item.value), barWidth, baseline - y(item.value), baseline), fill: SERIES });
+    const bars = groups.map((group, index) => {
+      const left = margin.left + index * band + (band - barWidth * size - 2 * (size - 1)) / 2;
+      return group.map((value, series) => {
+        if (value === null || value === undefined || value <= 0) return null;
+        const x = left + series * (barWidth + 2);
+        return s('path', { class: 'bar', d: roundedTopBar(x, y(value), barWidth, baseline - y(value), baseline), fill: SERIES_COLORS[series] });
+      });
     });
 
     const svg = s(
@@ -121,13 +136,13 @@ export function barChart(container, { items, format, height = 220 }) {
         return;
       }
       if (index !== active) {
-        bars.forEach((bar, i) => bar?.classList.toggle('dimmed', i !== index));
+        bars.forEach((group, i) => group.forEach((bar) => bar?.classList.toggle('dimmed', i !== index)));
         active = index;
       }
       showTooltip(event, items[index].title, items[index].rows);
     });
     svg.addEventListener('pointerleave', () => {
-      bars.forEach((bar) => bar?.classList.remove('dimmed'));
+      bars.flat().forEach((bar) => bar?.classList.remove('dimmed'));
       active = -1;
       hideTooltip();
     });

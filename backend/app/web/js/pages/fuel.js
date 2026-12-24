@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { barChart } from '../charts.js';
 import { h } from '../dom.js';
 import { date, euro, fromLocalInput, num, time, toLocalInput } from '../format.js';
-import { card, dataTable, empty, field, formCard, tile, tiles } from '../ui.js';
+import { card, dataTable, empty, errorBox, field, formCard, tile, tiles } from '../ui.js';
 
 const number = (input) => (input.value === '' ? null : Number(input.value));
 const incomplete = (log) => log.liters === null || log.total_eur === null;
@@ -37,11 +37,23 @@ function amountFields(log) {
   return { liters, price, total };
 }
 
+// Rifornimento già salvato a cui si riferisce la ricevuta: vicino nel tempo e con importi compatibili.
+// Così si completa quello segnato dal telefono e la stessa ricevuta non crea doppioni.
+function findLog(logs, receipt) {
+  const distance = (log) => Math.abs(new Date(log.filled_at) - new Date(receipt.filled_at));
+  const compatible = (log, key, tolerance) => log[key] === null || Math.abs(log[key] - receipt[key]) <= tolerance;
+  return logs
+    .filter((log) => distance(log) <= 2 * 3_600_000 && compatible(log, 'liters', 0.1) && compatible(log, 'total_eur', 0.05))
+    .sort((a, b) => distance(a) - distance(b))[0] ?? null;
+}
+
 // Modulo per un rifornimento nuovo, oppure per completare o correggere `log`.
-function fuelForm(log, reload, close) {
-  const initialTime = toLocalInput(log?.filled_at ?? Date.now());
+// Con `receipt` data e importi arrivano dalla ricevuta, il resto da `log`.
+function fuelForm(log, reload, close, receipt) {
+  const values = log || receipt ? { ...log, ...receipt } : null;
+  const initialTime = toLocalInput(values?.filled_at ?? Date.now());
   const when = field('Data e ora', { type: 'datetime-local', required: true, value: initialTime });
-  const { liters, price, total } = amountFields(log);
+  const { liters, price, total } = amountFields(values);
   const odometer = field('Chilometri totali', { type: 'number', inputmode: 'numeric', step: 1, min: 0, max: 2000000, value: log?.odometer_km });
   const fullTank = h('input', { type: 'checkbox', id: 'fuel-full', checked: log?.full_tank ?? true });
   const id = log?.id ?? crypto.randomUUID();
@@ -60,15 +72,21 @@ function fuelForm(log, reload, close) {
     }
   });
 
+  let subtitle = 'Serve solo la data. Tra litri, prezzo e spesa bastano due valori: il terzo si calcola da solo.';
+  if (receipt) {
+    subtitle = log
+      ? 'Questo rifornimento c’è già: ho inserito i dati della ricevuta. Controlla e salva per aggiornarlo.'
+      : 'Dati letti dalla ricevuta. Indica se hai fatto il pieno e, se vuoi, i chilometri, poi salva.';
+  }
   const form = formCard(log ? 'Modifica rifornimento' : 'Nuovo rifornimento', {
-    subtitle: 'Serve solo la data. Tra litri, prezzo e spesa bastano due valori: il terzo si calcola da solo.',
+    subtitle,
     fields: [when, h('label', { class: 'check', for: 'fuel-full' }, fullTank, ' Ho fatto il pieno'), liters, price, total, odometer],
     submit: 'Salva',
     async action() {
-      // Se l'ora non cambia restano anche i secondi registrati dal telefono.
-      const filledAt = log && when.input.value === initialTime ? new Date(log.filled_at) : fromLocalInput(when.input.value);
+      // Se l'ora non cambia restano anche i secondi registrati dal telefono o dalla ricevuta.
+      const filledAt = values && when.input.value === initialTime ? new Date(values.filled_at) : fromLocalInput(when.input.value);
       if (filledAt > new Date()) throw new Error('La data è nel futuro.');
-      const values = {
+      const body = {
         filled_at: filledAt.toISOString(),
         liters: number(liters.input),
         price_eur_l: number(price.input),
@@ -76,8 +94,8 @@ function fuelForm(log, reload, close) {
         odometer_km: number(odometer.input),
         full_tank: fullTank.checked,
       };
-      if (log) await api(`/fuel-logs/${id}`, { method: 'PUT', body: values });
-      else await api('/fuel-logs', { method: 'POST', body: { id, ...values } });
+      if (log) await api(`/fuel-logs/${id}`, { method: 'PUT', body });
+      else await api('/fuel-logs', { method: 'POST', body: { id, ...body } });
       reload();
       return 'Rifornimento salvato.';
     },
@@ -91,14 +109,31 @@ export async function fuelPage(reload) {
   const logs = (await api('/fuel-logs?limit=500')).sort((a, b) => new Date(a.filled_at) - new Date(b.filled_at));
   const editor = h('div', { class: 'editor' });
   const close = () => editor.replaceChildren();
-  const open = (log) => {
-    editor.replaceChildren(fuelForm(log, reload, close));
+  const open = (log, receipt) => {
+    editor.replaceChildren(fuelForm(log, reload, close, receipt));
     editor.scrollIntoView({ block: 'start' });
     editor.querySelector('input').focus({ preventScroll: true });
   };
   const add = h('button', { class: 'primary', type: 'button', onclick: () => open(null) }, 'Aggiungi rifornimento');
-  const header = [h('div', { class: 'page-header' }, h('h1', {}, 'Rifornimenti'), add), editor];
-  if (!logs.length) return [...header, empty('Nessun rifornimento. Puoi aggiungerli qui o dall’app, nella sezione Rifornimenti.')];
+  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true, 'aria-label': 'Ricevuta PDF' });
+  const upload = h('button', { class: 'ghost', type: 'button', onclick: () => file.click() }, 'Importa ricevuta');
+  file.addEventListener('change', async () => {
+    const [selected] = file.files;
+    if (!selected) return;
+    upload.disabled = true;
+    try {
+      const receipt = await api('/fuel-logs/receipt', { method: 'POST', body: selected });
+      open(findLog(logs, receipt), receipt);
+    } catch (error) {
+      editor.replaceChildren(errorBox(error));
+    } finally {
+      upload.disabled = false;
+      // Senza svuotarlo, scegliere di nuovo lo stesso file non farebbe nulla.
+      file.value = '';
+    }
+  });
+  const header = [h('div', { class: 'page-header' }, h('h1', {}, 'Rifornimenti'), h('div', { class: 'topbar-actions' }, file, upload, add)), editor];
+  if (!logs.length) return [...header, empty('Nessun rifornimento. Puoi aggiungerli qui, anche dalla ricevuta PDF Enilive, o dall’app, nella sezione Rifornimenti.')];
 
   // Consumo tra due pieni con i chilometri: litri messi dopo il primo diviso i km percorsi.
   // Se mancano i litri di un rifornimento, quel tratto non si può calcolare.
