@@ -21,7 +21,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.3.1"
+          gradle-version: "9.6.1"
       - name: Prepare signing key
         env:
           VDRIVE_KEYSTORE_B64: ${{ secrets.VDRIVE_KEYSTORE_B64 }}
