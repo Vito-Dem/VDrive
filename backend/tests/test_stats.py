@@ -22,9 +22,14 @@ class Point:
 
 @dataclass
 class Fill:
-    odometer_km: int
-    liters: float
+    day: int
+    odometer_km: int | None
+    liters: float | None
     full_tank: bool = True
+
+    @property
+    def filled_at(self) -> datetime:
+        return START + timedelta(days=self.day)
 
 
 def test_empty_trip() -> None:
@@ -72,9 +77,20 @@ def test_maf_without_rpm_is_still_estimated() -> None:
 
 
 def test_real_consumption_ignores_first_fill() -> None:
-    logs = [Fill(1_000, 50), Fill(1_400, 10, full_tank=False), Fill(2_000, 40)]
+    logs = [Fill(0, 1_000, 50), Fill(1, 1_400, 10, full_tank=False), Fill(2, 2_000, 40)]
     assert real_liters_per_100km(logs) == 5.0
 
 
 def test_real_consumption_needs_two_full_tanks() -> None:
-    assert real_liters_per_100km([Fill(1_000, 50), Fill(1_500, 20, full_tank=False)]) is None
+    assert real_liters_per_100km([Fill(0, 1_000, 50), Fill(1, 1_500, 20, full_tank=False)]) is None
+
+
+def test_real_consumption_counts_fills_without_odometer() -> None:
+    assert real_liters_per_100km([Fill(0, 1_000, 50), Fill(1, None, 10), Fill(2, 2_000, 40)]) == 5.0
+    assert real_liters_per_100km([Fill(0, None, 50), Fill(1, None, 40)]) is None
+
+
+def test_real_consumption_skips_stretches_with_unknown_liters() -> None:
+    logs = [Fill(0, 1_000, 50), Fill(1, None, None), Fill(2, 2_000, 40), Fill(3, 2_500, 30)]
+    assert real_liters_per_100km(logs) == 6.0
+    assert real_liters_per_100km(logs[:3]) is None

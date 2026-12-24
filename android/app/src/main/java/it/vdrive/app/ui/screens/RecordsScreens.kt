@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
@@ -15,10 +17,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.vdrive.app.data.FuelEntity
 import it.vdrive.app.data.TripEntity
 import it.vdrive.app.data.VDriveDatabase
+import it.vdrive.app.recording.FuelAmounts
 import it.vdrive.app.recording.FuelFill
 import it.vdrive.app.recording.TripCalculator
 import it.vdrive.app.recording.TripTotals
@@ -46,6 +51,8 @@ import it.vdrive.app.ui.StatusDot
 import it.vdrive.app.ui.VCard
 import it.vdrive.app.ui.faultDescription
 import it.vdrive.app.ui.formatDay
+import it.vdrive.app.ui.formatTime
+import it.vdrive.app.ui.literPrice
 import it.vdrive.app.ui.money
 import it.vdrive.app.ui.oneDecimal
 import it.vdrive.app.ui.theme.VDriveColors
@@ -68,7 +75,7 @@ private enum class Period(val label: String, val days: Long) {
 private fun TripEntity.totals() =
     TripTotals(distanceKm, durationSeconds, maxKmh, idlePercent, fuelLiters, fuelEstimated)
 
-private fun FuelEntity.fill() = FuelFill(odometerKm, liters, fullTank)
+private fun FuelEntity.fill() = FuelFill(filledAt, odometerKm, liters, fullTank)
 
 @Composable
 fun StatsScreen() {
@@ -109,7 +116,7 @@ fun StatsScreen() {
                 "l/100 km",
             )
             if (summary.realLitersPer100Km == null) {
-                SecondaryText("Inserisci almeno due pieni per ottenere il consumo reale.")
+                SecondaryText("Servono almeno due pieni con litri e chilometri.")
             }
         }
         val months = monthlyDistance(trips)
@@ -140,6 +147,9 @@ fun FuelScreen(onBack: () -> Unit) {
     val entries by remember { records.observeFuel() }.collectAsStateWithLifecycle(emptyList())
     var adding by remember { mutableStateOf(false) }
 
+    // I dettagli aggiunti dal sito arrivano con la sincronizzazione.
+    LaunchedEffect(Unit) { SyncScheduler.syncNow(context) }
+
     fun change(action: () -> Unit) {
         scope.launch(Dispatchers.IO) {
             action()
@@ -149,29 +159,38 @@ fun FuelScreen(onBack: () -> Unit) {
 
     ScreenColumn("Rifornimenti", onBack = onBack) {
         Button(
-            onClick = { adding = true },
+            onClick = { change { records.saveFuel(newFuel(fullTank = true)) } },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = VDriveColors.Red),
         ) {
-            Text("Aggiungi rifornimento")
+            Text("Ho fatto il pieno adesso")
+        }
+        OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Aggiungi con i dettagli")
         }
         if (entries.isEmpty()) {
-            EmptyMessage("Nessun rifornimento", "Con almeno due pieni VDrive calcola il consumo reale.")
+            EmptyMessage("Nessun rifornimento", "Basta un tocco: litri, prezzo e spesa li puoi aggiungere dopo dal sito.")
         }
         entries.forEach { entry ->
             VCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        CardTitle(formatDay(entry.filledAt))
-                        SecondaryText("${wholeNumber(entry.odometerKm)} km · ${if (entry.fullTank) "Pieno" else "Parziale"}")
+                        CardTitle("${formatDay(entry.filledAt)}, ${formatTime(entry.filledAt)}")
+                        val kind = if (entry.fullTank) "Pieno" else "Parziale"
+                        SecondaryText(entry.odometerKm?.let { "$kind · ${wholeNumber(it)} km" } ?: kind)
                     }
                     IconButton(onClick = { change { records.markFuelDeleted(entry.id) } }) {
                         Icon(Icons.Outlined.Delete, contentDescription = "Elimina rifornimento")
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Metric("Litri", oneDecimal(entry.liters), "l")
-                    Metric("Costo", money(entry.totalEur), "€")
+                if (entry.liters == null && entry.priceEurL == null && entry.totalEur == null) {
+                    SecondaryText("Da completare dal sito")
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        Metric("Litri", money(entry.liters), "l")
+                        Metric("Prezzo", literPrice(entry.priceEurL), "€/l")
+                        Metric("Spesa", money(entry.totalEur), "€")
+                    }
                 }
             }
         }
@@ -192,44 +211,35 @@ private fun number(text: String) = text.trim().replace(',', '.').toDoubleOrNull(
 @Composable
 private fun FuelDialog(onDismiss: () -> Unit, onSave: (FuelEntity) -> Unit) {
     var liters by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
     var total by remember { mutableStateOf("") }
     var odometer by remember { mutableStateOf("") }
     var fullTank by remember { mutableStateOf(true) }
-    val parsedLiters = number(liters)?.takeIf { it > 0 && it <= 200 }
-    val parsedOdometer = odometer.trim().toIntOrNull()?.takeIf { it in 0..2_000_000 }
-    val parsedTotal = number(total)
-    val totalValid = total.isBlank() || (parsedTotal != null && parsedTotal in 0.0..1_000.0)
+    val typed = FuelAmounts(number(liters), number(price), number(total))
+    val amounts = typed.completed()
+    val km = odometer.trim().toIntOrNull()
+    val readable = listOf(liters to typed.liters, price to typed.priceEurL, total to typed.totalEur, odometer to km)
+        .all { (text, value) -> text.isBlank() || value != null }
+    val valid = readable && amounts.isValid && (km == null || km in 0..2_000_000)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Nuovo rifornimento") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField("Litri", liters, KeyboardType.Decimal) { liters = it }
-                NumberField("Chilometri totali", odometer, KeyboardType.Number) { odometer = it }
-                NumberField("Costo in euro, facoltativo", total, KeyboardType.Decimal) { total = it }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryText("Tutto facoltativo: puoi completare dal sito. Con due valori il terzo si calcola da solo.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = fullTank, onCheckedChange = { fullTank = it })
                     Text("Ho fatto il pieno")
                 }
+                NumberField("Litri", liters, KeyboardType.Decimal, calculated(liters, money(amounts.liters))) { liters = it }
+                NumberField("Prezzo al litro (€)", price, KeyboardType.Decimal, calculated(price, literPrice(amounts.priceEurL))) { price = it }
+                NumberField("Spesa totale (€)", total, KeyboardType.Decimal, calculated(total, money(amounts.totalEur))) { total = it }
+                NumberField("Chilometri totali", odometer, KeyboardType.Number) { odometer = it }
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = parsedLiters != null && parsedOdometer != null && totalValid,
-                onClick = {
-                    onSave(
-                        FuelEntity(
-                            id = UUID.randomUUID().toString(),
-                            filledAt = System.currentTimeMillis(),
-                            liters = parsedLiters ?: return@TextButton,
-                            totalEur = parsedTotal,
-                            odometerKm = parsedOdometer ?: return@TextButton,
-                            fullTank = fullTank,
-                        ),
-                    )
-                },
-            ) {
+            TextButton(enabled = valid, onClick = { onSave(newFuel(fullTank, amounts, km)) }) {
                 Text("Salva")
             }
         },
@@ -237,12 +247,28 @@ private fun FuelDialog(onDismiss: () -> Unit, onSave: (FuelEntity) -> Unit) {
     )
 }
 
+private fun newFuel(fullTank: Boolean, amounts: FuelAmounts = FuelAmounts(null, null, null), odometerKm: Int? = null) =
+    FuelEntity(
+        id = UUID.randomUUID().toString(),
+        filledAt = System.currentTimeMillis(),
+        liters = amounts.liters,
+        priceEurL = amounts.priceEurL,
+        totalEur = amounts.totalEur,
+        odometerKm = odometerKm,
+        fullTank = fullTank,
+    )
+
+/** Valore da mostrare sotto un campo lasciato vuoto, quando si ricava dagli altri due. */
+private fun calculated(text: String, value: String): String? =
+    if (text.isBlank() && value != "n/d") "Calcolato: $value" else null
+
 @Composable
-private fun NumberField(label: String, value: String, type: KeyboardType, onChange: (String) -> Unit) {
+private fun NumberField(label: String, value: String, type: KeyboardType, hint: String? = null, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
+        supportingText = hint?.let { { Text(it) } },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = type),
     )

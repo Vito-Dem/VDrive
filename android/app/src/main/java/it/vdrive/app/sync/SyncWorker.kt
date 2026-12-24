@@ -126,6 +126,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 records.markFuelSynced(entry.id)
             }
         }
+        val fuel = api.fuel()
+        // Con l'elenco pieno i più vecchi non ci sono: non vanno presi per eliminati.
+        records.alignFuel(fuel, since = if (fuel.size < ApiClient.FUEL_LIMIT) 0 else fuel.last().filledAt)
         // Per ultima: un server non ancora aggiornato risponde 404 e non deve bloccare il resto.
         val diagnostics = database.diagnostics()
         for (scan in diagnostics.unsyncedScans()) {

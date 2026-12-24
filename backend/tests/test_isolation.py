@@ -99,6 +99,7 @@ async def test_writes_cannot_touch_data_of_another_user(client: httpx.AsyncClien
             "/v1/fuel-logs",
             {"id": ids["fuel"], "filled_at": at, "liters": 1, "odometer_km": 1},
         ),
+        ("put", "/v1/fuel-logs/{log_id}"): (f"/v1/fuel-logs/{ids['fuel']}", {"filled_at": at, "liters": 1}),
         ("delete", "/v1/fuel-logs/{log_id}"): (f"/v1/fuel-logs/{ids['fuel']}", None),
         ("post", "/v1/diagnostics/scans"): ("/v1/diagnostics/scans", scan_body(id=ids["scan"])),
         ("post", "/v1/diagnostics/clears"): ("/v1/diagnostics/clears", clear_body(id=ids["clear"])),

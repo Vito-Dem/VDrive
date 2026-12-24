@@ -61,7 +61,7 @@ export async function overviewPage(params) {
     tile('Velocità massima', num(summary.max_kmh), 'km/h'),
     tile('Al minimo', num(summary.idle_pct, 1), '%', 'Motore acceso, auto ferma'),
     tile('Consumo dai viaggi', num(summary.trip_liters_per_100km, 1), 'l/100 km', summary.trip_fuel_estimated ? 'Stimato dal flusso d’aria' : 'Dalla centralina'),
-    tile('Consumo reale', num(summary.real_liters_per_100km, 1), 'l/100 km', summary.real_liters_per_100km ? 'Dai pieni registrati' : 'Servono almeno due pieni'),
+    tile('Consumo reale', num(summary.real_liters_per_100km, 1), 'l/100 km', summary.real_liters_per_100km ? 'Dai pieni registrati' : 'Servono due pieni con litri e chilometri'),
     tile('Spesa carburante', euro(spent), '', `${periodLogs.length} rifornimenti`),
   );
 

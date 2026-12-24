@@ -36,7 +36,7 @@ Build separate su GitHub Actions: l'APK parte solo per modifiche ad `android/`, 
 5. **Dettaglio viaggio:** mappa colorata per velocità, grafici, tempo al minimo e fermate.
 6. **Statistiche:** settimana, mese, anno; consumo, km, velocità, trend.
 7. **Diagnosi:** errori attivi e in sospeso, storico, descrizione. Nessuna cancellazione.
-8. **Rifornimenti:** litri, km e prezzo, usati per calibrare il consumo.
+8. **Rifornimenti:** litri, prezzo, spesa e km, tutti facoltativi; si completano anche dal sito. Con i km calibrano il consumo.
 9. **Impostazioni:** dispositivi, server, sincronizzazione, esportazione, cancellazione dati, zone private.
 
 **Registrazione**

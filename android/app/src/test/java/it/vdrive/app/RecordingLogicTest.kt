@@ -1,5 +1,6 @@
 package it.vdrive.app
 
+import it.vdrive.app.recording.FuelAmounts
 import it.vdrive.app.recording.FuelFill
 import it.vdrive.app.recording.RecorderEvent
 import it.vdrive.app.recording.RecorderMachine
@@ -77,9 +78,33 @@ class RecordingLogicTest {
 
     @Test
     fun realConsumptionIgnoresFirstFill() {
-        val fills = listOf(FuelFill(1000, 50.0, true), FuelFill(1400, 10.0, false), FuelFill(2000, 40.0, true))
+        val fills = listOf(FuelFill(0, 1000, 50.0, true), FuelFill(1, 1400, 10.0, false), FuelFill(2, 2000, 40.0, true))
         assertEquals(5.0, TripCalculator.realLitersPer100Km(fills)!!, 1e-9)
         assertNull(TripCalculator.realLitersPer100Km(fills.take(2)))
+    }
+
+    @Test
+    fun realConsumptionHandlesMissingDetails() {
+        val fills = listOf(
+            FuelFill(0, 1000, 50.0, true),
+            FuelFill(1, null, null, true),
+            FuelFill(2, 2000, 40.0, true),
+            FuelFill(3, null, 10.0, false),
+            FuelFill(4, 2500, 20.0, true),
+        )
+        assertNull(TripCalculator.realLitersPer100Km(fills.take(3)))
+        assertEquals(6.0, TripCalculator.realLitersPer100Km(fills)!!, 1e-9)
+    }
+
+    @Test
+    fun twoFuelAmountsGiveTheThird() {
+        val complete = FuelAmounts(40.0, 1.659, 66.36)
+        assertEquals(complete, FuelAmounts(40.0, 1.659, null).completed())
+        assertEquals(complete, FuelAmounts(40.0, null, 66.36).completed())
+        assertEquals(complete, FuelAmounts(null, 1.659, 66.36).completed())
+        assertEquals(FuelAmounts(null, null, 50.0), FuelAmounts(null, null, 50.0).completed())
+        assertFalse(FuelAmounts(0.5, null, 500.0).completed().isValid)
+        assertTrue(FuelAmounts(null, null, null).completed().isValid)
     }
 
     @Test

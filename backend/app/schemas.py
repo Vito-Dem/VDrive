@@ -179,17 +179,47 @@ class DtcEventOut(DtcEventIn):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
 
-class FuelLogIn(ApiModel):
-    id: uuid.UUID
+def _derived(value: float, digits: int, limit: float) -> float | None:
+    """Fuori dai limiti resta vuoto: un valore calcolato non deve far rifiutare il rifornimento."""
+    rounded = round(value, digits)
+    return rounded if 0 < rounded <= limit else None
+
+
+class FuelLogValues(ApiModel):
+    """Serve solo la data. Con due tra litri, prezzo e spesa il terzo si calcola."""
+
     filled_at: AwareDatetime
-    liters: float = Field(gt=0, le=200)
+    liters: float | None = Field(default=None, gt=0, le=200)
+    price_eur_l: float | None = Field(default=None, gt=0, le=10)
     total_eur: float | None = Field(default=None, ge=0, le=1_000)
-    odometer_km: int = Field(ge=0, le=2_000_000)
+    odometer_km: int | None = Field(default=None, ge=0, le=2_000_000)
     full_tank: bool = True
 
+    @model_validator(mode="after")
+    def complete_amounts(self) -> "FuelLogValues":
+        if self.total_eur is None and self.liters and self.price_eur_l:
+            self.total_eur = _derived(self.liters * self.price_eur_l, 2, 1_000)
+        elif self.price_eur_l is None and self.liters and self.total_eur:
+            self.price_eur_l = _derived(self.total_eur / self.liters, 3, 10)
+        elif self.liters is None and self.price_eur_l and self.total_eur:
+            self.liters = _derived(self.total_eur / self.price_eur_l, 2, 200)
+        return self
 
-class FuelLogOut(FuelLogIn):
+
+class FuelLogIn(FuelLogValues):
+    id: uuid.UUID
+
+
+class FuelLogOut(ApiModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    id: uuid.UUID
+    filled_at: AwareDatetime
+    liters: float | None
+    price_eur_l: float | None
+    total_eur: float | None
+    odometer_km: int | None
+    full_tank: bool
 
 
 class StatsSummary(ApiModel):

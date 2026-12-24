@@ -25,7 +25,7 @@ data class TripSummary(
     val fuelEstimated: Boolean,
 )
 
-data class FuelFill(val odometerKm: Int, val liters: Double, val fullTank: Boolean)
+data class FuelFill(val filledAt: Long, val odometerKm: Int?, val liters: Double?, val fullTank: Boolean)
 
 data class TripTotals(
     val distanceKm: Double,
@@ -105,15 +105,31 @@ object TripCalculator {
         )
     }
 
-    /** Consumo reale tra il primo e l'ultimo pieno: i litri del primo pieno non contano. */
+    /**
+     * Consumo reale tra i pieni con i chilometri: i litri del primo pieno non contano.
+     * Un tratto in cui mancano i litri di un rifornimento si scarta.
+     */
     fun realLitersPer100Km(fills: List<FuelFill>): Double? {
-        val ordered = fills.sortedBy { it.odometerKm }
-        val first = ordered.indexOfFirst { it.fullTank }
-        val last = ordered.indexOfLast { it.fullTank }
-        if (first < 0 || first == last) return null
-        val distance = ordered[last].odometerKm - ordered[first].odometerKm
-        if (distance <= 0) return null
-        return ordered.subList(first + 1, last + 1).sumOf { it.liters } / distance * 100
+        var liters = 0.0
+        var distance = 0
+        var previousKm: Int? = null
+        var sincePrevious: Double? = null
+        for (fill in fills.sortedBy { it.filledAt }) {
+            val added = fill.liters
+            sincePrevious = sincePrevious?.let { if (added == null) null else it + added }
+            val km = fill.odometerKm
+            if (fill.fullTank && km != null) {
+                val start = previousKm
+                val used = sincePrevious
+                if (start != null && used != null && km > start) {
+                    liters += used
+                    distance += km - start
+                }
+                previousKm = km
+                sincePrevious = 0.0
+            }
+        }
+        return if (distance > 0) liters / distance * 100 else null
     }
 
     fun summarizePeriod(trips: List<TripTotals>, fills: List<FuelFill>): PeriodSummary {

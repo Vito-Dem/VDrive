@@ -38,8 +38,9 @@ object DataExport {
                 writer.beginObject()
                 writer.name("filledAt").value(it.filledAt)
                 writer.name("liters").value(it.liters)
+                writer.name("priceEurL").value(it.priceEurL)
                 writer.name("totalEur").value(it.totalEur)
-                writer.name("odometerKm").value(it.odometerKm.toLong())
+                writer.name("odometerKm").value(it.odometerKm)
                 writer.name("fullTank").value(it.fullTank)
                 writer.endObject()
             }

@@ -60,6 +60,9 @@ data class SampleEntity(
     val voltageV: Double? = null,
 )
 
+/** Un punto del percorso. */
+data class Position(val lat: Double, val lon: Double)
+
 @Entity(tableName = "faults", indices = [Index("observedAt")])
 data class FaultEntity(
     @PrimaryKey val id: String,
@@ -74,9 +77,10 @@ data class FaultEntity(
 data class FuelEntity(
     @PrimaryKey val id: String,
     val filledAt: Long,
-    val liters: Double,
+    val liters: Double?,
+    val priceEurL: Double?,
     val totalEur: Double?,
-    val odometerKm: Int,
+    val odometerKm: Int?,
     val fullTank: Boolean,
     val synced: Boolean = false,
     val deleted: Boolean = false,
@@ -202,6 +206,12 @@ interface TripDao {
     @Query("SELECT * FROM samples WHERE tripId = :tripId ORDER BY seq")
     fun samples(tripId: String): List<SampleEntity>
 
+    @Query("SELECT lat, lon FROM samples WHERE tripId = :tripId AND lat IS NOT NULL AND lon IS NOT NULL ORDER BY seq LIMIT 1")
+    fun firstPosition(tripId: String): Position?
+
+    @Query("SELECT lat, lon FROM samples WHERE tripId = :tripId AND lat IS NOT NULL AND lon IS NOT NULL ORDER BY seq DESC LIMIT 1")
+    fun lastPosition(tripId: String): Position?
+
     @Query("SELECT * FROM samples WHERE tripId = :tripId AND seq > :afterSeq ORDER BY seq LIMIT :limit")
     fun samplesAfter(tripId: String, afterSeq: Int, limit: Int): List<SampleEntity>
 
@@ -232,10 +242,10 @@ interface RecordsDao {
     @Query("UPDATE faults SET synced = 1 WHERE id = :id")
     fun markFaultSynced(id: String)
 
-    @Query("SELECT * FROM fuel WHERE deleted = 0 ORDER BY odometerKm DESC")
+    @Query("SELECT * FROM fuel WHERE deleted = 0 ORDER BY filledAt DESC")
     fun observeFuel(): Flow<List<FuelEntity>>
 
-    @Query("SELECT * FROM fuel WHERE deleted = 0 ORDER BY odometerKm DESC")
+    @Query("SELECT * FROM fuel WHERE deleted = 0 ORDER BY filledAt DESC")
     fun fuel(): List<FuelEntity>
 
     @Upsert
@@ -250,11 +260,26 @@ interface RecordsDao {
     @Query("SELECT * FROM fuel WHERE synced = 0")
     fun unsyncedFuel(): List<FuelEntity>
 
-    @Query("UPDATE fuel SET synced = 1 WHERE id = :id")
+    /** Se viene eliminato durante l'invio, l'eliminazione resta da inviare. */
+    @Query("UPDATE fuel SET synced = 1 WHERE id = :id AND deleted = 0")
     fun markFuelSynced(id: String)
 
     @Query("DELETE FROM fuel WHERE id = :id")
     fun removeFuel(id: String)
+
+    @Query("DELETE FROM fuel WHERE synced = 1 AND filledAt >= :since AND id NOT IN (:ids)")
+    fun removeSyncedFuelExcept(ids: List<String>, since: Long)
+
+    /**
+     * Allinea i rifornimenti a quelli del server, dove si completano, correggono ed eliminano anche
+     * dal sito. Quelli ancora da inviare non si toccano; [since] è il più vecchio che il server ha elencato.
+     */
+    @Transaction
+    fun alignFuel(entries: List<FuelEntity>, since: Long) {
+        val pending = unsyncedFuel().map { it.id }.toSet()
+        removeSyncedFuelExcept(entries.map { it.id }, since)
+        entries.filter { it.id !in pending }.forEach { saveFuel(it) }
+    }
 
     @Query("SELECT * FROM zones ORDER BY name")
     fun observeZones(): Flow<List<ZoneEntity>>
@@ -356,7 +381,7 @@ interface ExplorationDao {
         TripEntity::class, SampleEntity::class, FaultEntity::class, FuelEntity::class, ZoneEntity::class,
         DiagnosticScanEntity::class, ClearEventEntity::class, ExplorationEntity::class, ExplorationEntryEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class VDriveDatabase : RoomDatabase() {
@@ -370,7 +395,7 @@ abstract class VDriveDatabase : RoomDatabase() {
 
         fun get(context: Context): VDriveDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, VDriveDatabase::class.java, "vdrive.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 .also { instance = it }
         }
@@ -411,5 +436,24 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
                 "`raw` TEXT NOT NULL, `decoded` TEXT, `synced` INTEGER NOT NULL, " +
                 "PRIMARY KEY(`explorationId`, `ecuAddress`, `service`, `identifier`))",
         )
+    }
+}
+
+/** Versione 4: dettagli dei rifornimenti facoltativi e prezzo al litro. SQLite richiede di ricreare la tabella. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE `fuel_new` (`id` TEXT NOT NULL, `filledAt` INTEGER NOT NULL, `liters` REAL, " +
+                "`priceEurL` REAL, `totalEur` REAL, `odometerKm` INTEGER, `fullTank` INTEGER NOT NULL, " +
+                "`synced` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "INSERT INTO `fuel_new` SELECT `id`, `filledAt`, `liters`, " +
+                "CASE WHEN `totalEur` > 0 AND `liters` > 0 THEN ROUND(`totalEur` / `liters`, 3) END, " +
+                "`totalEur`, `odometerKm`, `fullTank`, `synced`, `deleted` FROM `fuel`",
+        )
+        db.execSQL("DROP TABLE `fuel`")
+        db.execSQL("ALTER TABLE `fuel_new` RENAME TO `fuel`")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_fuel_filledAt` ON `fuel` (`filledAt`)")
     }
 }

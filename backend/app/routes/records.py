@@ -3,10 +3,10 @@ from typing import Annotated, Any, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import AwareDatetime
-from sqlalchemy import Select, delete, select
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from app.deps import CurrentDevice, Session, get_owned
+from app.deps import CurrentDevice, EditingDevice, Session, get_owned
 from app.models import (
     ClearEvent,
     DiagnosticScan,
@@ -28,6 +28,7 @@ from app.schemas import (
     DtcEventOut,
     FuelLogIn,
     FuelLogOut,
+    FuelLogValues,
     StatsOut,
     StatsSummary,
 )
@@ -64,15 +65,24 @@ async def list_dtc_events(
 
 
 @router.post("/fuel-logs", response_model=FuelLogOut)
-async def upsert_fuel_log(body: FuelLogIn, device: CurrentDevice, session: Session) -> FuelLog:
-    values = body.model_dump()
+async def add_fuel_log(body: FuelLogIn, device: EditingDevice, session: Session) -> FuelLog:
+    # Se il telefono ripete un invio già riuscito, non deve cancellare i dettagli aggiunti dal sito.
     await session.execute(
-        insert(FuelLog)
-        .values(user_id=device.user_id, **values)
-        .on_conflict_do_update(index_elements=[FuelLog.id], set_=values, where=FuelLog.user_id == device.user_id)
+        insert(FuelLog).values(user_id=device.user_id, **body.model_dump()).on_conflict_do_nothing()
     )
     await session.commit()
     return await get_owned(session, device, FuelLog, body.id, "Rifornimento non trovato")
+
+
+@router.put("/fuel-logs/{log_id}", response_model=FuelLogOut)
+async def update_fuel_log(
+    log_id: uuid.UUID, body: FuelLogValues, device: EditingDevice, session: Session
+) -> FuelLog:
+    await session.execute(
+        update(FuelLog).where(FuelLog.id == log_id, FuelLog.user_id == device.user_id).values(**body.model_dump())
+    )
+    await session.commit()
+    return await get_owned(session, device, FuelLog, log_id, "Rifornimento non trovato")
 
 
 @router.get("/fuel-logs", response_model=list[FuelLogOut])
@@ -84,14 +94,14 @@ async def list_fuel_logs(
     query = (
         select(FuelLog)
         .where(FuelLog.user_id == device.user_id)
-        .order_by(FuelLog.odometer_km.desc())
+        .order_by(FuelLog.filled_at.desc())
         .limit(limit)
     )
     return list((await session.execute(query)).scalars())
 
 
 @router.delete("/fuel-logs/{log_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_fuel_log(log_id: uuid.UUID, device: CurrentDevice, session: Session) -> None:
+async def delete_fuel_log(log_id: uuid.UUID, device: EditingDevice, session: Session) -> None:
     result = await session.execute(delete(FuelLog).where(FuelLog.id == log_id, FuelLog.user_id == device.user_id))
     await session.commit()
     if result.rowcount == 0:

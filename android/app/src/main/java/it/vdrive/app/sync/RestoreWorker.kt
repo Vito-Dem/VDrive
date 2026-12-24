@@ -12,7 +12,6 @@ import it.vdrive.app.AppStore
 import it.vdrive.app.data.ClearEventEntity
 import it.vdrive.app.data.DiagnosticScanEntity
 import it.vdrive.app.data.FaultEntity
-import it.vdrive.app.data.FuelEntity
 import it.vdrive.app.data.SampleEntity
 import it.vdrive.app.data.TripEntity
 import it.vdrive.app.data.VDriveDatabase
@@ -173,21 +172,7 @@ class RestoreWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 ),
             )
         }
-        val fuel = array("/v1/fuel-logs?limit=500")
-        for (index in 0 until fuel.length()) {
-            val item = fuel.getJSONObject(index)
-            records.insertFuelIfMissing(
-                FuelEntity(
-                    id = item.getString("id"),
-                    filledAt = time(item.getString("filled_at")),
-                    liters = item.getDouble("liters"),
-                    totalEur = item.doubleOrNull("total_eur"),
-                    odometerKm = item.getInt("odometer_km"),
-                    fullTank = item.getBoolean("full_tank"),
-                    synced = true,
-                ),
-            )
-        }
+        api.fuel().forEach { records.insertFuelIfMissing(it) }
         val diagnostics = database.diagnostics()
         val scans = array("/v1/diagnostics/scans?limit=100")
         for (index in 0 until scans.length()) {

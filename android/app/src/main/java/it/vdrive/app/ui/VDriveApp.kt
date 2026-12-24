@@ -30,6 +30,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import it.vdrive.app.AppStore
 import it.vdrive.app.ui.screens.ConnectionTestScreen
+import it.vdrive.app.ui.screens.DayScreen
 import it.vdrive.app.ui.screens.DiagnosticsScreen
 import it.vdrive.app.ui.screens.ExploreScreen
 import it.vdrive.app.ui.screens.FuelScreen
@@ -42,6 +43,7 @@ import it.vdrive.app.ui.screens.StatsScreen
 import it.vdrive.app.ui.screens.TripDetailScreen
 import it.vdrive.app.ui.screens.TripsScreen
 import it.vdrive.app.ui.theme.VDriveColors
+import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -123,7 +125,22 @@ fun VDriveApp(requestedRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                 )
             }
             composable("live") { LiveScreen() }
-            composable("trips") { TripsScreen(onOpenTrip = { navController.navigate("trip/$it") }) }
+            composable("trips") {
+                TripsScreen(
+                    onOpenTrip = { navController.navigate("trip/$it") },
+                    onOpenDay = { navController.navigate("day/$it") },
+                )
+            }
+            composable(
+                route = "day/{date}",
+                arguments = listOf(navArgument("date") { type = NavType.StringType }),
+            ) { entry ->
+                DayScreen(
+                    date = LocalDate.parse(entry.arguments?.getString("date")),
+                    onOpenTrip = { navController.navigate("trip/$it") },
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable("stats") { StatsScreen() }
             composable("more") { MoreScreen(onNavigate = { navController.navigate(it) }) }
             composable("diagnostics") {
