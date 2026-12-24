@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
 
 class SessionExpiredException : IOException("Sessione scaduta")
 
+/** Il server ha risposto, ma con un errore. */
+class ServerErrorException(val status: Int) : IOException("Risposta del server: $status")
+
 /** Accesso rifiutato dal server, con un messaggio da mostrare. */
 class LoginException(message: String) : IOException(message)
 
@@ -59,10 +62,12 @@ class ApiClient(context: Context) {
     }
 
     fun accept(login: Login) {
-        owner = login.userId
-        vault.setOwner(login.userId, login.username)
-        vault.serverUrl = login.serverUrl
-        store(login.tokens)
+        synchronized(sessionLock) {
+            owner = login.userId
+            vault.setOwner(login.userId, login.username)
+            vault.serverUrl = login.serverUrl
+            store(login.tokens)
+        }
     }
 
     /** Annulla un accesso non salvato, così sul server non resta un dispositivo collegato. */
@@ -74,7 +79,7 @@ class ApiClient(context: Context) {
 
     fun logout() {
         runCatching { call("POST", "/v1/auth/revoke", JSONObject()) }
-        vault.clearSession()
+        synchronized(sessionLock) { vault.clearSession() }
         accessToken = null
     }
 
@@ -190,13 +195,17 @@ class ApiClient(context: Context) {
                 status in 200..299 || (acceptNotFound && status == 404) -> return text
                 status == 401 && attempt == 0 -> accessToken = null
                 status == 401 -> throw SessionExpiredException()
-                else -> throw IOException("Risposta del server: $status")
+                else -> throw ServerErrorException(status)
             }
         }
         throw SessionExpiredException()
     }
 
-    private fun refresh(): String {
+    /**
+     * Un rinnovo alla volta in tutta l'app: due insieme userebbero lo stesso token e il telefono
+     * potrebbe conservare quello già sostituito, che al rinnovo dopo fa scollegare il dispositivo.
+     */
+    private fun refresh(): String = synchronized(sessionLock) {
         // Un invio rimasto in corso non deve proseguire con la sessione di un altro utente.
         if (owner != null && vault.ownerId != owner) throw SessionExpiredException()
         val base = vault.serverUrl ?: throw SessionExpiredException()
@@ -207,7 +216,7 @@ class ApiClient(context: Context) {
             vault.expired = true
             throw SessionExpiredException()
         }
-        if (status != 200) throw IOException("Rinnovo sessione non riuscito: $status")
+        if (status != 200) throw ServerErrorException(status)
         val tokens = JSONObject(text)
         // I telefoni collegati con il vecchio codice scoprono qui a quale utente appartengono,
         // gli altri se l'email è cambiata dal sito.
@@ -216,7 +225,7 @@ class ApiClient(context: Context) {
             owner = userId
             vault.setOwner(userId, tokens.getString("username"))
         }
-        return store(tokens)
+        store(tokens)
     }
 
     private fun store(tokens: JSONObject): String {
@@ -258,6 +267,7 @@ class ApiClient(context: Context) {
 
     companion object {
         private val JSON = "application/json".toMediaType()
+        private val sessionLock = Any()
 
         /** Pagina del sito per chi ha dimenticato la password. */
         fun forgotPasswordUrl(serverUrl: String) = "${normalizeServerUrl(serverUrl)}/#/password-dimenticata"

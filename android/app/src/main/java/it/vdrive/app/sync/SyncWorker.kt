@@ -7,21 +7,42 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import it.vdrive.app.AppStore
 import it.vdrive.app.data.VDriveDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+/** Avanzamento della sincronizzazione, mostrato nelle impostazioni; null quando non è in corso. */
+object SyncState {
+    private val mutable = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = mutable.asStateFlow()
+
+    fun set(text: String?) {
+        mutable.value = text
+    }
+}
 
 object SyncScheduler {
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     fun syncNow(context: Context) {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints).build()
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(constraints)
+            // Chiesta dall'utente o a fine viaggio: il risparmio energetico la limita meno.
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
         // Una richiesta durante un invio in corso viene accodata, non scartata.
         WorkManager.getInstance(context).enqueueUniqueWork("sync-now", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
@@ -36,31 +57,53 @@ object SyncScheduler {
 /** Invia a blocchi e ricorda il punto raggiunto, così riprende senza duplicare. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (!TokenVault(applicationContext).isConnected) return@withContext Result.success()
-        try {
-            upload()
+        // Quella periodica e quella richiesta possono partire insieme: una aspetta l'altra,
+        // poi trova già inviato quello che c'era da inviare.
+        running.withLock {
+            try {
+                sync { ensureActive() }
+            } finally {
+                SyncState.set(null)
+            }
+        }
+    }
+
+    private fun sync(checkActive: () -> Unit): Result {
+        if (!TokenVault(applicationContext).isConnected) return Result.success()
+        SyncState.set("Sincronizzazione in corso…")
+        return try {
+            upload(checkActive)
             AppStore.setLastSync(applicationContext, System.currentTimeMillis(), null)
             Result.success()
         } catch (error: SessionExpiredException) {
             AppStore.setLastSync(applicationContext, null, "Accedi di nuovo con email e password")
             Result.failure()
+        } catch (error: ServerErrorException) {
+            AppStore.log(applicationContext, "Sincronizzazione: ${error.message}")
+            AppStore.setLastSync(applicationContext, null, "Il server ha risposto con un errore (${error.status}): riprovo da solo")
+            Result.retry()
         } catch (error: IOException) {
-            AppStore.setLastSync(applicationContext, null, "Server non raggiungibile")
+            AppStore.log(applicationContext, "Sincronizzazione interrotta: ${error.javaClass.simpleName} ${error.message.orEmpty()}")
+            AppStore.setLastSync(applicationContext, null, "Connessione interrotta: riprovo da solo")
             Result.retry()
         }
     }
 
-    private fun upload() {
+    /** [checkActive] ferma l'invio tra un blocco e l'altro quando Android annulla il lavoro. */
+    private fun upload(checkActive: () -> Unit) {
         val database = VDriveDatabase.get(applicationContext)
         val trips = database.trips()
         val records = database.records()
         val api = ApiClient(applicationContext)
 
-        for (trip in trips.findUnsynced()) {
+        val pending = trips.findUnsynced()
+        for ((index, trip) in pending.withIndex()) {
+            SyncState.set("Sincronizzazione in corso: viaggio ${index + 1} di ${pending.size}")
             api.uploadTripStart(trip)
             var uploaded = trip.uploadedSeq
             while (true) {
-                val batch = trips.samplesAfter(trip.id, uploaded, BATCH_SIZE)
+                checkActive()
+                val batch = trips.samplesAfter(trip.id, uploaded, SAMPLES_BATCH)
                 if (batch.isEmpty()) break
                 api.uploadSamples(trip.id, batch)
                 uploaded = batch.last().seq
@@ -69,6 +112,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             api.uploadTripEnd(trip)
             trips.markSynced(trip.id)
         }
+        SyncState.set("Sincronizzazione in corso: errori, rifornimenti e diagnosi")
         for (fault in records.unsyncedFaults()) {
             api.uploadFault(fault)
             records.markFaultSynced(fault.id)
@@ -97,7 +141,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             api.uploadExploration(exploration)
             explorations.markSynced(exploration.id, exploration.finishedAt, exploration.nextIdentifier, exploration.message)
             while (true) {
-                val batch = explorations.unsyncedEntries(exploration.id, BATCH_SIZE)
+                checkActive()
+                val batch = explorations.unsyncedEntries(exploration.id, ENTRIES_BATCH)
                 if (batch.isEmpty()) break
                 api.uploadExplorationEntries(exploration.id, batch)
                 explorations.saveEntries(batch.map { it.copy(synced = true) })
@@ -106,6 +151,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     private companion object {
-        const val BATCH_SIZE = 500
+        // I massimi accettati dal server.
+        const val SAMPLES_BATCH = 2_000
+        const val ENTRIES_BATCH = 1_000
+        val running = Mutex()
     }
 }
