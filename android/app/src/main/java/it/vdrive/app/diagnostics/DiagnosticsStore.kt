@@ -1,6 +1,7 @@
 package it.vdrive.app.diagnostics
 
 import android.content.Context
+import it.vdrive.app.CanBus
 import it.vdrive.app.DiagProtocol
 import it.vdrive.app.EcuFault
 import it.vdrive.app.data.ClearEventEntity
@@ -52,6 +53,7 @@ object DiagnosticsStore {
                     .put("part_number", ecu.partNumber ?: JSONObject.NULL)
                     .put("software", ecu.software ?: JSONObject.NULL)
                     .put("error", ecu.error ?: JSONObject.NULL)
+                    .put("bus", if (ecu.bus == CanBus.BODY) "body" else "main")
                     .put("faults", faultsToJson(ecu.faults)),
             )
         }
@@ -68,6 +70,7 @@ object DiagnosticsStore {
                 software = item.optStringOrNull("software"),
                 faults = faultsFromJson(item.optJSONArray("faults") ?: JSONArray()),
                 error = item.optStringOrNull("error"),
+                bus = if (item.optStringOrNull("bus") == "body") CanBus.BODY else CanBus.MAIN,
             )
         }
     }
