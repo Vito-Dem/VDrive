@@ -86,6 +86,7 @@ import it.vdrive.app.ui.VCard
 import it.vdrive.app.ui.formatDay
 import it.vdrive.app.ui.formatTime
 import it.vdrive.app.ui.theme.VDriveColors
+import it.vdrive.app.update.AppUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -357,6 +358,7 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val restoreStatus by RestoreState.message.collectAsStateWithLifecycle()
+    val updateStatus by AppUpdater.status.collectAsStateWithLifecycle()
     val syncStatus by SyncState.message.collectAsStateWithLifecycle()
 
     fun work(action: () -> String) {
@@ -552,6 +554,12 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
             OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Cancella tutti i dati", color = VDriveColors.RedText)
             }
+        }
+        VCard {
+            CardTitle("Aggiornamento app")
+            SecondaryText("Versione ${AppUpdater.installedName(context)}")
+            PrimaryAction("Cerca e installa aggiornamenti", enabled = !updateStatus.busy) { AppUpdater.update(context) }
+            updateStatus.message?.let { SecondaryText(it) }
         }
         message?.let { EmptyMessage("Stato", it) }
     }
