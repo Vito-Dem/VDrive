@@ -14,6 +14,8 @@ object ExploreCodec {
         Regex("22[0-9A-F]{4}"),
         Regex("21[0-9A-F]{2}"),
         Regex("1A[0-9A-F]{2}"),
+        // Risposte OBD del motore quando l'auto usa il CAN a 11 bit per la diagnosi di legge.
+        Regex("ATCRA7E8"),
     )
 
     fun isAllowed(command: String): Boolean {

@@ -5,24 +5,88 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from app.passwords import MAX_EMAIL, MAX_PASSWORD, MIN_PASSWORD, normalize_username, valid_email
+
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
-class PairRequest(ApiModel):
-    code: str = Field(min_length=12, max_length=20)
-    device_name: str = Field(min_length=1, max_length=80)
+def _valid_email(value: str) -> str:
+    email = normalize_username(value)
+    if not valid_email(email):
+        raise ValueError("Email non valida")
+    return email
 
 
-class WebLoginRequest(ApiModel):
-    code: str = Field(min_length=12, max_length=20)
+NewEmail = Annotated[str, Field(max_length=MAX_EMAIL), AfterValidator(_valid_email)]
+NewPassword = Annotated[str, Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)]
+
+
+class LoginRequest(ApiModel):
+    # Email, oppure il vecchio nome utente. Il campo si chiama così per le app già installate.
+    username: str = Field(min_length=1, max_length=MAX_EMAIL)
+    password: str = Field(min_length=1, max_length=MAX_PASSWORD)
     device_name: str = Field(default="Browser", min_length=1, max_length=80)
 
 
 class WebSessionOut(ApiModel):
+    username: str
+    is_admin: bool
     device_name: str
     created_at: AwareDatetime
+
+
+class DeviceOut(ApiModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    id: uuid.UUID
+    name: str
+    created_at: AwareDatetime
+    last_seen_at: AwareDatetime | None
+    current: bool = False
+
+
+class UserOut(ApiModel):
+    id: uuid.UUID
+    username: str
+    is_admin: bool
+    created_at: AwareDatetime
+    disabled: bool
+    devices: list[DeviceOut]
+
+
+class UserCreate(ApiModel):
+    username: NewEmail
+    password: NewPassword
+    is_admin: bool = False
+
+
+class PasswordReset(ApiModel):
+    password: NewPassword
+
+
+class PasswordChange(ApiModel):
+    current_password: str = Field(min_length=1, max_length=MAX_PASSWORD)
+    new_password: NewPassword
+
+
+class PasswordForgot(ApiModel):
+    email: str = Field(min_length=1, max_length=MAX_EMAIL)
+
+
+class PasswordRecovery(ApiModel):
+    token: str = Field(min_length=1, max_length=1000)
+    password: NewPassword
+
+
+class EmailChange(ApiModel):
+    current_password: str = Field(min_length=1, max_length=MAX_PASSWORD)
+    email: NewEmail
+
+
+class UserStatus(ApiModel):
+    disabled: bool
 
 
 class RefreshRequest(ApiModel):
@@ -34,6 +98,8 @@ class TokenResponse(ApiModel):
     refresh_token: str
     expires_in: int
     token_type: Literal["bearer"] = "bearer"
+    user_id: uuid.UUID
+    username: str
 
 
 class TripCreate(ApiModel):
@@ -198,6 +264,8 @@ class EcuReportIn(ApiModel):
     software: str | None = Field(default=None, max_length=40)
     error: str | None = Field(default=None, max_length=200)
     faults: list[EcuFaultIn] = Field(default_factory=list, max_length=255)
+    # Bus della centralina: principale (pin 6 e 14) o CAN lento di carrozzeria (pin 1 e 9).
+    bus: Literal["main", "body"] = "main"
 
 
 class DiagnosticScanIn(ApiModel):

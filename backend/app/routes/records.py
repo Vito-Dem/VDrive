@@ -1,13 +1,24 @@
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import AwareDatetime
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.deps import CurrentDevice, Session
-from app.models import AuditLog, ClearEvent, DiagnosticScan, DtcEvent, Exploration, ExplorationEntry, FuelLog, Sample, Trip, TripStats
+from app.deps import CurrentDevice, Session, get_owned
+from app.models import (
+    ClearEvent,
+    DiagnosticScan,
+    DtcEvent,
+    Exploration,
+    ExplorationEntry,
+    FuelLog,
+    Sample,
+    Trip,
+    TripStats,
+    audit,
+)
 from app.schemas import (
     ClearEventOut,
     DeleteDataRequest,
@@ -23,15 +34,18 @@ from app.schemas import (
 from app.stats import real_liters_per_100km
 
 router = APIRouter(prefix="/v1", tags=["records"])
+T = TypeVar("T")
 
 
 @router.post("/dtc-events", response_model=DtcEventOut)
 async def add_dtc_event(body: DtcEventIn, device: CurrentDevice, session: Session) -> DtcEvent:
-    if body.trip_id is not None and await session.get(Trip, body.trip_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Viaggio non trovato")
-    await session.execute(insert(DtcEvent).values(**body.model_dump()).on_conflict_do_nothing())
+    if body.trip_id is not None:
+        await get_owned(session, device, Trip, body.trip_id, "Viaggio non trovato")
+    await session.execute(
+        insert(DtcEvent).values(user_id=device.user_id, **body.model_dump()).on_conflict_do_nothing()
+    )
     await session.commit()
-    return await session.get_one(DtcEvent, body.id)
+    return await get_owned(session, device, DtcEvent, body.id, "Errore non trovato")
 
 
 @router.get("/dtc-events", response_model=list[DtcEventOut])
@@ -40,7 +54,12 @@ async def list_dtc_events(
     session: Session,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[DtcEvent]:
-    query = select(DtcEvent).order_by(DtcEvent.observed_at.desc()).limit(limit)
+    query = (
+        select(DtcEvent)
+        .where(DtcEvent.user_id == device.user_id)
+        .order_by(DtcEvent.observed_at.desc())
+        .limit(limit)
+    )
     return list((await session.execute(query)).scalars())
 
 
@@ -48,10 +67,12 @@ async def list_dtc_events(
 async def upsert_fuel_log(body: FuelLogIn, device: CurrentDevice, session: Session) -> FuelLog:
     values = body.model_dump()
     await session.execute(
-        insert(FuelLog).values(**values).on_conflict_do_update(index_elements=[FuelLog.id], set_=values)
+        insert(FuelLog)
+        .values(user_id=device.user_id, **values)
+        .on_conflict_do_update(index_elements=[FuelLog.id], set_=values, where=FuelLog.user_id == device.user_id)
     )
     await session.commit()
-    return await session.get_one(FuelLog, body.id, populate_existing=True)
+    return await get_owned(session, device, FuelLog, body.id, "Rifornimento non trovato")
 
 
 @router.get("/fuel-logs", response_model=list[FuelLogOut])
@@ -60,13 +81,18 @@ async def list_fuel_logs(
     session: Session,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[FuelLog]:
-    query = select(FuelLog).order_by(FuelLog.odometer_km.desc()).limit(limit)
+    query = (
+        select(FuelLog)
+        .where(FuelLog.user_id == device.user_id)
+        .order_by(FuelLog.odometer_km.desc())
+        .limit(limit)
+    )
     return list((await session.execute(query)).scalars())
 
 
 @router.delete("/fuel-logs/{log_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_fuel_log(log_id: uuid.UUID, device: CurrentDevice, session: Session) -> None:
-    result = await session.execute(delete(FuelLog).where(FuelLog.id == log_id))
+    result = await session.execute(delete(FuelLog).where(FuelLog.id == log_id, FuelLog.user_id == device.user_id))
     await session.commit()
     if result.rowcount == 0:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Rifornimento non trovato")
@@ -85,11 +111,15 @@ async def get_stats(
         await session.execute(
             select(TripStats)
             .join(Trip, Trip.id == TripStats.trip_id)
-            .where(Trip.started_at >= start, Trip.started_at < end)
+            .where(Trip.user_id == device.user_id, Trip.started_at >= start, Trip.started_at < end)
         )
     ).scalars().all()
     logs = (
-        await session.execute(select(FuelLog).where(FuelLog.filled_at >= start, FuelLog.filled_at < end))
+        await session.execute(
+            select(FuelLog).where(
+                FuelLog.user_id == device.user_id, FuelLog.filled_at >= start, FuelLog.filled_at < end
+            )
+        )
     ).scalars().all()
 
     distance = sum(row.distance_km for row in rows)
@@ -121,17 +151,26 @@ async def get_stats(
 @router.get("/export")
 async def export_data(device: CurrentDevice, session: Session) -> dict[str, Any]:
     columns = Sample.__table__.columns.keys()
-    trips = (await session.execute(select(Trip).order_by(Trip.started_at))).scalars().all()
-    stats = {row.trip_id: row for row in (await session.execute(select(TripStats))).scalars()}
-    samples = (await session.execute(select(Sample).order_by(Sample.trip_id, Sample.seq))).scalars().all()
-    dtc = (await session.execute(select(DtcEvent).order_by(DtcEvent.observed_at))).scalars().all()
-    fuel = (await session.execute(select(FuelLog).order_by(FuelLog.filled_at))).scalars().all()
-    scans = (await session.execute(select(DiagnosticScan).order_by(DiagnosticScan.started_at))).scalars().all()
-    clears = (await session.execute(select(ClearEvent).order_by(ClearEvent.at))).scalars().all()
-    explorations = (await session.execute(select(Exploration).order_by(Exploration.started_at))).scalars().all()
     entry_columns = ExplorationEntry.__table__.columns.keys()
-    entries = (await session.execute(select(ExplorationEntry))).scalars().all()
-    session.add(AuditLog(action="data_exported", device_id=device.id))
+
+    async def rows(query: Select[tuple[T]]) -> list[T]:
+        return list((await session.execute(query)).scalars())
+
+    def own(model: type[T], order: Any) -> Select[tuple[T]]:
+        return select(model).where(model.user_id == device.user_id).order_by(order)
+
+    own_trips = select(Trip.id).where(Trip.user_id == device.user_id)
+    own_explorations = select(Exploration.id).where(Exploration.user_id == device.user_id)
+    trips = await rows(own(Trip, Trip.started_at))
+    stats = {row.trip_id: row for row in await rows(select(TripStats).where(TripStats.trip_id.in_(own_trips)))}
+    samples = await rows(select(Sample).where(Sample.trip_id.in_(own_trips)).order_by(Sample.trip_id, Sample.seq))
+    dtc = await rows(own(DtcEvent, DtcEvent.observed_at))
+    fuel = await rows(own(FuelLog, FuelLog.filled_at))
+    scans = await rows(own(DiagnosticScan, DiagnosticScan.started_at))
+    clears = await rows(own(ClearEvent, ClearEvent.at))
+    explorations = await rows(own(Exploration, Exploration.started_at))
+    entries = await rows(select(ExplorationEntry).where(ExplorationEntry.exploration_id.in_(own_explorations)))
+    session.add(audit("data_exported", device))
     await session.commit()
     return {
         "trips": [
@@ -159,6 +198,6 @@ async def export_data(device: CurrentDevice, session: Session) -> dict[str, Any]
 @router.delete("/data", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_all_data(body: DeleteDataRequest, device: CurrentDevice, session: Session) -> None:
     for model in (DtcEvent, FuelLog, Trip, DiagnosticScan, ClearEvent, Exploration):
-        await session.execute(delete(model))
-    session.add(AuditLog(action="data_deleted", device_id=device.id))
+        await session.execute(delete(model).where(model.user_id == device.user_id))
+    session.add(audit("data_deleted", device))
     await session.commit()

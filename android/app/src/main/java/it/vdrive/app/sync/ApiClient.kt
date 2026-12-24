@@ -24,6 +24,15 @@ import java.util.concurrent.TimeUnit
 
 class SessionExpiredException : IOException("Sessione scaduta")
 
+/** Il server ha risposto, ma con un errore. */
+class ServerErrorException(val status: Int) : IOException("Risposta del server: $status")
+
+/** Accesso rifiutato dal server, con un messaggio da mostrare. */
+class LoginException(message: String) : IOException(message)
+
+/** Accesso riuscito ma non ancora salvato: prima si controlla di chi sono i dati sul telefono. */
+class Login(val serverUrl: String, val userId: String, val username: String, val tokens: JSONObject)
+
 class ApiClient(context: Context) {
     private val vault = TokenVault(context)
     private val http = OkHttpClient.Builder()
@@ -32,19 +41,45 @@ class ApiClient(context: Context) {
         .followRedirects(false)
         .build()
     private var accessToken: String? = null
+    private var owner = vault.ownerId
 
-    fun pair(serverUrl: String, code: String) {
+    fun login(serverUrl: String, username: String, password: String): Login {
         val base = normalizeServerUrl(serverUrl)
-        val body = JSONObject().put("code", code.trim()).put("device_name", Build.MODEL.take(80))
-        val response = execute(request("$base/v1/auth/pair").post(json(body)).build())
-        if (response.first != 200) throw IOException("Abbinamento rifiutato (${response.first})")
-        vault.serverUrl = base
-        store(JSONObject(response.second))
+        val body = JSONObject()
+            .put("username", username.trim())
+            .put("password", password)
+            .put("device_name", Build.MODEL.take(80))
+        val (status, text) = execute(request("$base/v1/auth/login").post(json(body)).build())
+        when (status) {
+            200 -> Unit
+            401, 422 -> throw LoginException("Email o password non validi")
+            404 -> throw LoginException("Il server va aggiornato prima di accedere con email e password")
+            429 -> throw LoginException("Troppi tentativi: riprova tra qualche minuto")
+            else -> throw IOException("Accesso non riuscito: $status")
+        }
+        val tokens = JSONObject(text)
+        return Login(base, tokens.getString("user_id"), tokens.getString("username"), tokens)
     }
 
-    fun unpair() {
+    fun accept(login: Login) {
+        synchronized(sessionLock) {
+            owner = login.userId
+            vault.setOwner(login.userId, login.username)
+            vault.serverUrl = login.serverUrl
+            store(login.tokens)
+        }
+    }
+
+    /** Annulla un accesso non salvato, così sul server non resta un dispositivo collegato. */
+    fun discard(login: Login) {
+        val token = login.tokens.getString("access_token")
+        val revoke = request("${login.serverUrl}/v1/auth/revoke").header("Authorization", "Bearer $token")
+        runCatching { execute(revoke.post(json(JSONObject())).build()) }
+    }
+
+    fun logout() {
         runCatching { call("POST", "/v1/auth/revoke", JSONObject()) }
-        vault.clear()
+        synchronized(sessionLock) { vault.clearSession() }
         accessToken = null
     }
 
@@ -160,24 +195,42 @@ class ApiClient(context: Context) {
                 status in 200..299 || (acceptNotFound && status == 404) -> return text
                 status == 401 && attempt == 0 -> accessToken = null
                 status == 401 -> throw SessionExpiredException()
-                else -> throw IOException("Risposta del server: $status")
+                else -> throw ServerErrorException(status)
             }
         }
         throw SessionExpiredException()
     }
 
-    private fun refresh(): String {
+    /**
+     * Un rinnovo alla volta in tutta l'app: due insieme userebbero lo stesso token e il telefono
+     * potrebbe conservare quello già sostituito, che al rinnovo dopo fa scollegare il dispositivo.
+     */
+    private fun refresh(): String = synchronized(sessionLock) {
+        // Un invio rimasto in corso non deve proseguire con la sessione di un altro utente.
+        if (owner != null && vault.ownerId != owner) throw SessionExpiredException()
         val base = vault.serverUrl ?: throw SessionExpiredException()
         val token = vault.refreshToken ?: throw SessionExpiredException()
         val body = JSONObject().put("refresh_token", token)
         val (status, text) = execute(request("$base/v1/auth/refresh").post(json(body)).build())
-        if (status == 401) throw SessionExpiredException()
-        if (status != 200) throw IOException("Rinnovo sessione non riuscito: $status")
-        return store(JSONObject(text))
+        if (status == 401) {
+            vault.expired = true
+            throw SessionExpiredException()
+        }
+        if (status != 200) throw ServerErrorException(status)
+        val tokens = JSONObject(text)
+        // I telefoni collegati con il vecchio codice scoprono qui a quale utente appartengono,
+        // gli altri se l'email è cambiata dal sito.
+        val userId = tokens.optString("user_id")
+        if (userId.isNotEmpty() && (owner == null || owner == userId)) {
+            owner = userId
+            vault.setOwner(userId, tokens.getString("username"))
+        }
+        store(tokens)
     }
 
     private fun store(tokens: JSONObject): String {
         vault.refreshToken = tokens.getString("refresh_token")
+        vault.expired = false
         return tokens.getString("access_token").also { accessToken = it }
     }
 
@@ -214,10 +267,14 @@ class ApiClient(context: Context) {
 
     companion object {
         private val JSON = "application/json".toMediaType()
+        private val sessionLock = Any()
+
+        /** Pagina del sito per chi ha dimenticato la password. */
+        fun forgotPasswordUrl(serverUrl: String) = "${normalizeServerUrl(serverUrl)}/#/password-dimenticata"
 
         /** Accetta solo indirizzi HTTPS, senza credenziali o percorsi. */
         fun normalizeServerUrl(value: String): String {
-            val uri = URI(value.trim().trimEnd('/'))
+            val uri = requireNotNull(runCatching { URI(value.trim().trimEnd('/')) }.getOrNull()) { "Indirizzo non valido" }
             require(uri.scheme.equals("https", ignoreCase = true)) { "Serve un indirizzo https" }
             require(!uri.host.isNullOrBlank() && uri.userInfo == null) { "Indirizzo non valido" }
             require(uri.path.isNullOrEmpty() && uri.query == null) { "Inserisci solo l'indirizzo del server" }
