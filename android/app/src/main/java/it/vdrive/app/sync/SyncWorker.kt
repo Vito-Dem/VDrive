@@ -15,11 +15,24 @@ import it.vdrive.app.AppStore
 import it.vdrive.app.data.VDriveDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+/** Avanzamento della sincronizzazione, mostrato nelle impostazioni; null quando non è in corso. */
+object SyncState {
+    private val mutable = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = mutable.asStateFlow()
+
+    fun set(text: String?) {
+        mutable.value = text
+    }
+}
 
 object SyncScheduler {
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -44,11 +57,22 @@ object SyncScheduler {
 /** Invia a blocchi e ricorda il punto raggiunto, così riprende senza duplicare. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (!TokenVault(applicationContext).isConnected) return@withContext Result.success()
-        try {
-            // Quella periodica e quella richiesta possono partire insieme: una aspetta l'altra,
-            // poi trova già inviato quello che c'era da inviare.
-            running.withLock { upload { ensureActive() } }
+        // Quella periodica e quella richiesta possono partire insieme: una aspetta l'altra,
+        // poi trova già inviato quello che c'era da inviare.
+        running.withLock {
+            try {
+                sync { ensureActive() }
+            } finally {
+                SyncState.set(null)
+            }
+        }
+    }
+
+    private fun sync(checkActive: () -> Unit): Result {
+        if (!TokenVault(applicationContext).isConnected) return Result.success()
+        SyncState.set("Sincronizzazione in corso…")
+        return try {
+            upload(checkActive)
             AppStore.setLastSync(applicationContext, System.currentTimeMillis(), null)
             Result.success()
         } catch (error: SessionExpiredException) {
@@ -72,7 +96,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val records = database.records()
         val api = ApiClient(applicationContext)
 
-        for (trip in trips.findUnsynced()) {
+        val pending = trips.findUnsynced()
+        for ((index, trip) in pending.withIndex()) {
+            SyncState.set("Sincronizzazione in corso: viaggio ${index + 1} di ${pending.size}")
             api.uploadTripStart(trip)
             var uploaded = trip.uploadedSeq
             while (true) {
@@ -86,6 +112,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             api.uploadTripEnd(trip)
             trips.markSynced(trip.id)
         }
+        SyncState.set("Sincronizzazione in corso: errori, rifornimenti e diagnosi")
         for (fault in records.unsyncedFaults()) {
             api.uploadFault(fault)
             records.markFaultSynced(fault.id)

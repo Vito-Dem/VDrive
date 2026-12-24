@@ -78,6 +78,7 @@ import it.vdrive.app.sync.LoginException
 import it.vdrive.app.sync.RestoreScheduler
 import it.vdrive.app.sync.RestoreState
 import it.vdrive.app.sync.SyncScheduler
+import it.vdrive.app.sync.SyncState
 import it.vdrive.app.sync.TokenVault
 import it.vdrive.app.ui.EmptyMessage
 import it.vdrive.app.ui.ScreenColumn
@@ -356,6 +357,7 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val restoreStatus by RestoreState.message.collectAsStateWithLifecycle()
+    val syncStatus by SyncState.message.collectAsStateWithLifecycle()
 
     fun work(action: () -> String) {
         busy = true
@@ -414,7 +416,13 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                 vault.username?.let { SecondaryText("Utente: $it") }
                 val last = AppStore.lastSync(context)
                 SecondaryText(last?.let { "Ultima sincronizzazione: ${formatDay(it)} ${formatTime(it)}" } ?: "Non ancora sincronizzato")
-                AppStore.syncError(context)?.let { Text(it, color = VDriveColors.Warning) }
+                // Durante un invio l'errore salvato è quello del tentativo precedente: non va mostrato.
+                val syncing = syncStatus
+                if (syncing != null) {
+                    SecondaryText(syncing)
+                } else {
+                    AppStore.syncError(context)?.let { Text(it, color = VDriveColors.Warning) }
+                }
                 PrimaryAction("Sincronizza ora", enabled = !busy) {
                     SyncScheduler.syncNow(context)
                     message = "Sincronizzazione richiesta"
