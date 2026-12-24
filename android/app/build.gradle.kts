@@ -14,8 +14,10 @@ android {
         applicationId = "it.vdrive.app"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        // Su GitHub cresce a ogni build: l'app lo confronta con l'ultima versione pubblicata.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "0.1.$build"
     }
 
     signingConfigs {
