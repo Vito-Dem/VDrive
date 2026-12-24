@@ -14,6 +14,7 @@ from app.main import app
 from app.models import User
 from app.passwords import hash_password
 from app.rate_limit import login_limiter, refresh_limiter, user_limiter
+from app.routes.recovery import last_sent
 
 PASSWORD = "password-di-prova"
 _hashes: dict[str, str] = {}
@@ -24,6 +25,7 @@ async def clean_state() -> None:
     login_limiter.reset()
     user_limiter.reset()
     refresh_limiter.reset()
+    last_sent.clear()
     async with get_sessionmaker()() as session:
         await session.execute(
             text(

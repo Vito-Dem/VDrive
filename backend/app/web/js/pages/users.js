@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { date } from '../format.js';
-import { card, field, formCard, PASSWORD_RULES } from '../ui.js';
+import { card, EMAIL_RULES, field, formCard, PASSWORD_RULES } from '../ui.js';
 import { deviceTable } from './account.js';
 
 const password = (label) => field(label, { type: 'password', autocomplete: 'new-password', required: true, ...PASSWORD_RULES });
@@ -54,16 +54,7 @@ function userCard(user, session, reload) {
 
 export async function usersPage(session, reload) {
   const users = await api('/web/users');
-  const username = field('Nome utente', {
-    autocomplete: 'off',
-    autocapitalize: 'none',
-    spellcheck: 'false',
-    required: true,
-    minlength: 3,
-    maxlength: 40,
-    pattern: '[A-Za-z0-9][A-Za-z0-9._\\-]+',
-    title: 'Lettere, numeri, punto, trattino e trattino basso',
-  });
+  const username = field('Email', { ...EMAIL_RULES, autocomplete: 'off', required: true });
   const first = password('Password');
   const admin = h('input', { type: 'checkbox', id: 'new-admin' });
   return [

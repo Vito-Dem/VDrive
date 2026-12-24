@@ -15,9 +15,13 @@ GitHub Actions compila l'APK a ogni modifica in `android/`. Apri la build riusci
 
 ## Sito web delle statistiche
 
-Apri l'indirizzo del server nel browser, per esempio `https://drive.tuodominio.it`. Sito e app usano lo stesso nome utente e la stessa password. La sessione del sito dura 30 giorni; **Esci** la revoca subito.
+Apri l'indirizzo del server nel browser, per esempio `https://drive.tuodominio.it`. Sito e app usano la stessa email e la stessa password. La sessione del sito dura 30 giorni; **Esci** la revoca subito.
 
-Ogni utente vede soltanto i propri dati. Dalla pagina **Account** cambia la password e scollega i dispositivi persi. Gli amministratori hanno anche la pagina **Utenti**, per creare, disattivare e reimpostare gli account. Il primo amministratore si crea sul PC del server con `deploy/Amministratore.cmd`, che serve anche se dimentica la password.
+Ogni utente vede soltanto i propri dati. Dalla pagina **Account** cambia email e password e scollega i dispositivi persi. Gli amministratori hanno anche la pagina **Utenti**, per creare, disattivare e reimpostare gli account. Il primo amministratore si crea sul PC del server con `deploy/Amministratore.cmd`.
+
+**Password dimenticata.** Dalla pagina di accesso, o dall'app, si chiede un link via email: vale un'ora, si usa una volta sola e scollega tutti i dispositivi. L'email parte tramite VdMail ([configurazione](docs/WINDOWS-CLOUDFLARE.md#password-dimenticata)). Senza VdMail la password la reimposta un amministratore dalla pagina **Utenti** o `deploy/Amministratore.cmd` sul PC del server.
+
+Chi ha un account nato con il nome utente continua a usarlo finché non imposta la propria email dalla pagina **Account**: dati e telefoni collegati restano gli stessi.
 
 ## Prima prova in auto
 

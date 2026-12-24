@@ -16,7 +16,7 @@ async def find_user(session: AsyncSession, username: str) -> User | None:
 
 
 async def open_device(session: AsyncSession, request: Request, username: str, password: str, device_name: str) -> Device:
-    """Controlla nome utente e password e collega il dispositivo: vale per il telefono e per il browser."""
+    """Controlla email e password e collega il dispositivo: vale per il telefono e per il browser."""
     username = normalize_username(username)
     login_limiter.check(client_key(request))
     user_limiter.check(username)
@@ -25,7 +25,7 @@ async def open_device(session: AsyncSession, request: Request, username: str, pa
     if user is None or not valid or user.disabled_at is not None:
         session.add(audit("login_failed", user_id=user.id if user else None))
         await session.commit()
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Nome utente o password non validi")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o password non validi")
     user_limiter.forget(username)
 
     device = Device(user_id=user.id, name=device_name)

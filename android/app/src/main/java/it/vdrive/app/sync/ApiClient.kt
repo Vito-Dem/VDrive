@@ -49,8 +49,8 @@ class ApiClient(context: Context) {
         val (status, text) = execute(request("$base/v1/auth/login").post(json(body)).build())
         when (status) {
             200 -> Unit
-            401, 422 -> throw LoginException("Nome utente o password non validi")
-            404 -> throw LoginException("Il server va aggiornato prima di accedere con nome utente e password")
+            401, 422 -> throw LoginException("Email o password non validi")
+            404 -> throw LoginException("Il server va aggiornato prima di accedere con email e password")
             429 -> throw LoginException("Troppi tentativi: riprova tra qualche minuto")
             else -> throw IOException("Accesso non riuscito: $status")
         }
@@ -209,10 +209,12 @@ class ApiClient(context: Context) {
         }
         if (status != 200) throw IOException("Rinnovo sessione non riuscito: $status")
         val tokens = JSONObject(text)
-        // I telefoni collegati con il vecchio codice scoprono qui a quale utente appartengono.
-        if (owner == null && tokens.has("user_id")) {
-            owner = tokens.getString("user_id")
-            vault.setOwner(tokens.getString("user_id"), tokens.getString("username"))
+        // I telefoni collegati con il vecchio codice scoprono qui a quale utente appartengono,
+        // gli altri se l'email è cambiata dal sito.
+        val userId = tokens.optString("user_id")
+        if (userId.isNotEmpty() && (owner == null || owner == userId)) {
+            owner = userId
+            vault.setOwner(userId, tokens.getString("username"))
         }
         return store(tokens)
     }
@@ -256,6 +258,9 @@ class ApiClient(context: Context) {
 
     companion object {
         private val JSON = "application/json".toMediaType()
+
+        /** Pagina del sito per chi ha dimenticato la password. */
+        fun forgotPasswordUrl(serverUrl: String) = "${normalizeServerUrl(serverUrl)}/#/password-dimenticata"
 
         /** Accetta solo indirizzi HTTPS, senza credenziali o percorsi. */
         fun normalizeServerUrl(value: String): String {

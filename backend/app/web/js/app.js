@@ -9,7 +9,7 @@ import { overviewPage } from './pages/overview.js';
 import { tripPage } from './pages/trip.js';
 import { tripsPage } from './pages/trips.js';
 import { usersPage } from './pages/users.js';
-import { errorBox, field, loading } from './ui.js';
+import { EMAIL_RULES, errorBox, field, loading, PASSWORD_RULES } from './ui.js';
 
 const root = document.getElementById('app');
 const NAV = [
@@ -42,14 +42,79 @@ function resolve(path, params) {
 
 /* ---------- accesso ---------- */
 
+// Pagina senza struttura: abbandona anche un eventuale caricamento in corso.
+function publicView(title, content) {
+  renderToken++;
+  main = null;
+  hideTooltip();
+  document.title = `${title} · VDrive`;
+  clear(root).append(h('main', { class: 'login' }, content));
+}
+
+function publicForm(title, intro, fields, label, action) {
+  const feedback = h('p', { class: 'form-error', role: 'alert' });
+  const submit = h('button', { type: 'submit', class: 'primary' }, label);
+  const form = h('form', { class: 'login-card' }, h('h1', {}, title), h('p', { class: 'muted' }, intro), fields.map((item) => item.nodes), feedback, submit, loginLink());
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    feedback.textContent = '';
+    try {
+      await action();
+    } catch (error) {
+      feedback.textContent = error.message;
+      submit.disabled = false;
+    }
+  });
+  publicView(title, form);
+  fields[0].input.focus();
+}
+
+function publicMessage(title, message, ...links) {
+  publicView(title, h('div', { class: 'login-card' }, h('h1', {}, title), h('p', { role: 'status' }, message), links, loginLink()));
+}
+
+function loginLink() {
+  return h('p', { class: 'hint' }, h('a', { href: '#/' }, 'Vai all’accesso'));
+}
+
+function forgotView() {
+  const email = field('Email', { ...EMAIL_RULES, autocomplete: 'username', required: true });
+  publicForm('Password dimenticata', 'Ti mandiamo un link per scegliere una nuova password.', [email], 'Invia il link', async () => {
+    await api('/web/password/forgot', { method: 'POST', body: { email: email.input.value } });
+    publicMessage('Controlla la posta', 'Se l’email è quella di un account, sta arrivando un messaggio con il link. Controlla anche lo spam.');
+  });
+}
+
+function resetView(params) {
+  const token = params.get('token');
+  // Il link non resta nella cronologia del browser.
+  history.replaceState(null, '', '#/reimposta-password');
+  if (!token) {
+    publicMessage('Nuova password', 'Il link non è valido, è scaduto o è già stato usato.', h('p', {}, h('a', { href: '#/password-dimenticata' }, 'Richiedi un nuovo link')));
+    return;
+  }
+  const next = field('Nuova password', { type: 'password', autocomplete: 'new-password', required: true, ...PASSWORD_RULES });
+  const repeat = field('Ripeti la nuova password', { type: 'password', autocomplete: 'new-password', required: true, ...PASSWORD_RULES });
+  publicForm('Nuova password', 'Almeno 10 caratteri. Telefoni e browser collegati dovranno accedere di nuovo.', [next, repeat], 'Salva la password', async () => {
+    if (next.input.value !== repeat.input.value) throw new Error('Le due password non coincidono.');
+    await api('/web/password/reset', { method: 'POST', body: { token, password: next.input.value } });
+    publicMessage('Password aggiornata', 'Ora puoi accedere con la nuova password.');
+  });
+}
+
+const PUBLIC_VIEWS = { '/password-dimenticata': forgotView, '/reimposta-password': resetView };
+
 function loginView(message) {
-  const username = field('Nome utente', {
+  // Non è di tipo email: chi non l'ha ancora impostata entra con il vecchio nome utente.
+  const username = field('Email', {
     name: 'username',
+    inputmode: 'email',
     autocomplete: 'username',
     autocapitalize: 'none',
     spellcheck: 'false',
     required: true,
-    maxlength: 60,
+    maxlength: 254,
   });
   const password = field('Password', {
     name: 'password',
@@ -70,7 +135,8 @@ function loginView(message) {
     password.nodes,
     feedback,
     submit,
-    h('p', { class: 'hint' }, 'Non hai un account o hai dimenticato la password? Chiedi all’amministratore.'),
+    h('p', { class: 'hint' }, h('a', { href: '#/password-dimenticata' }, 'Password dimenticata?')),
+    h('p', { class: 'hint' }, 'Non hai un account? Chiedi all’amministratore.'),
   );
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -80,13 +146,12 @@ function loginView(message) {
       await api('/web/login', { method: 'POST', body: { username: username.input.value, password: password.input.value, device_name: browserName() } });
       start();
     } catch (error) {
-      feedback.textContent = error instanceof AuthError ? 'Nome utente o password non validi.' : error.message;
+      feedback.textContent = error instanceof AuthError ? 'Email o password non validi.' : error.message;
       submit.disabled = false;
       password.input.select();
     }
   });
-  document.title = 'Accedi · VDrive';
-  clear(root).append(h('main', { class: 'login' }, form));
+  publicView('Accedi', form);
   username.input.focus();
 }
 
@@ -164,6 +229,11 @@ async function render() {
 }
 
 async function start() {
+  const { path, params } = parseHash();
+  if (PUBLIC_VIEWS[path]) {
+    PUBLIC_VIEWS[path](params);
+    return;
+  }
   try {
     const sessionInfo = await api('/web/session');
     shell(sessionInfo);
@@ -174,5 +244,5 @@ async function start() {
   }
 }
 
-window.addEventListener('hashchange', () => main && render());
+window.addEventListener('hashchange', () => (main && !PUBLIC_VIEWS[parseHash().path] ? render() : start()));
 start();

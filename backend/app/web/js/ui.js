@@ -62,6 +62,7 @@ export function dataTable(columns, rows, { onRowClick } = {}) {
 
 // Stessi limiti del server.
 export const PASSWORD_RULES = { minlength: 10, maxlength: 128 };
+export const EMAIL_RULES = { type: 'email', maxlength: 254 };
 
 let fieldCount = 0;
 

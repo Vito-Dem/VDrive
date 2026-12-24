@@ -57,7 +57,7 @@ Build separate su GitHub Actions: l'APK parte solo per modifiche ad `android/`, 
 **API `/v1`:** mantiene gli endpoint già definiti per viaggi, campioni, errori, rifornimenti e statistiche, più abbinamento dispositivo, esportazione e cancellazione. Upload idempotenti con UUID e `ON CONFLICT DO NOTHING`, limiti di dimensione e validazione stretta di tutti i valori.
 
 **Sicurezza**
-- Accesso di app e sito con nome utente e password; gli utenti li crea un amministratore.
+- Accesso di app e sito con email e password, con recupero via email; gli utenti li crea un amministratore.
 - Access token da 15 minuti, refresh token a rotazione salvato solo come hash, con rilevamento riuso e revoca del dispositivo.
 - Nessuna registrazione pubblica, documentazione API disattivata in produzione.
 - HTTPS con redirect e HSTS, rate limit, header di sicurezza, CORS disattivato.

@@ -14,19 +14,19 @@ async def find(client: httpx.AsyncClient, username: str) -> dict:
 
 async def test_admin_creates_a_user_who_can_log_in(client: httpx.AsyncClient) -> None:
     await web_login(client, "capo", is_admin=True)
-    body = {"username": "Anna", "password": PASSWORD}
+    body = {"username": "Anna@Example.com", "password": PASSWORD}
     created = await client.post("/v1/web/users", headers=ORIGIN, json=body)
     assert created.status_code == 201
-    assert created.json()["username"] == "anna"
+    assert created.json()["username"] == "anna@example.com"
     assert "password" not in created.text
     assert (await client.post("/v1/web/users", headers=ORIGIN, json=body)).status_code == 409
-    assert (await login(client, "anna")).status_code == 200
-    assert [device["name"] for device in (await find(client, "anna"))["devices"]] == ["Telefono"]
+    assert (await login(client, "anna@example.com")).status_code == 200
+    assert [device["name"] for device in (await find(client, "anna@example.com"))["devices"]] == ["Telefono"]
 
 
 async def test_weak_credentials_are_rejected(client: httpx.AsyncClient) -> None:
     await web_login(client, "capo", is_admin=True)
-    for body in ({"username": "anna", "password": "corta"}, {"username": "a b", "password": PASSWORD}):
+    for body in ({"username": "anna@example.com", "password": "corta"}, {"username": "anna", "password": PASSWORD}):
         assert (await client.post("/v1/web/users", headers=ORIGIN, json=body)).status_code == 422
 
 
@@ -34,7 +34,7 @@ async def test_user_management_is_for_admins_only(client: httpx.AsyncClient, aut
     target = "11111111-1111-4111-8111-111111111111"
     calls = [
         ("GET", "/v1/web/users", None),
-        ("POST", "/v1/web/users", {"username": "intruso", "password": PASSWORD, "is_admin": True}),
+        ("POST", "/v1/web/users", {"username": "intruso@example.com", "password": PASSWORD, "is_admin": True}),
         ("POST", f"/v1/web/users/{target}/password", {"password": PASSWORD}),
         ("PUT", f"/v1/web/users/{target}/status", {"disabled": True}),
     ]
@@ -51,8 +51,9 @@ async def test_account_changes_require_same_origin(client: httpx.AsyncClient) ->
     await web_login(client, "capo", is_admin=True)
     device = (await client.get("/v1/web/devices")).json()[0]["id"]
     calls = [
-        ("/v1/web/users", {"username": "intruso", "password": PASSWORD}),
+        ("/v1/web/users", {"username": "intruso@example.com", "password": PASSWORD}),
         ("/v1/web/password", {"current_password": PASSWORD, "new_password": NEW_PASSWORD}),
+        ("/v1/web/email", {"current_password": PASSWORD, "email": "intruso@example.com"}),
         (f"/v1/web/devices/{device}/revoke", None),
     ]
     for path, body in calls:
@@ -116,3 +117,24 @@ async def test_users_revoke_only_their_own_devices(client: httpx.AsyncClient) ->
     client.cookies.set(WEB_COOKIE, capo_cookie)
     assert (await client.post(f"/v1/web/devices/{anna_device}/revoke", headers=ORIGIN)).status_code == 204
     assert (await client.get("/v1/trips", headers=anna)).status_code == 401
+
+
+async def test_email_replaces_the_old_username(client: httpx.AsyncClient) -> None:
+    await create_user("bruno@example.com")
+    phone = await user_auth(client, "anna")
+    await web_login(client, "anna")
+
+    async def change(email: str, password: str = PASSWORD) -> int:
+        body = {"current_password": password, "email": email}
+        return (await client.post("/v1/web/email", headers=ORIGIN, json=body)).status_code
+
+    assert await change("anna@example.com", "sbagliata") == 403
+    assert await change("bruno@example.com") == 409
+    assert await change("non-valida") == 422
+    assert await change(" Anna@Example.com ") == 204
+
+    # Dati e dispositivi restano collegati: cambia solo il modo di accedere.
+    assert (await client.get("/v1/trips", headers=phone)).status_code == 200
+    assert (await client.get("/v1/web/session")).json()["username"] == "anna@example.com"
+    assert (await login(client, "anna")).status_code == 401
+    assert (await login(client, "ANNA@example.com")).status_code == 200

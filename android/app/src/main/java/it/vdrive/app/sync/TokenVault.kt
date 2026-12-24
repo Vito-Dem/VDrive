@@ -35,7 +35,7 @@ class TokenVault(context: Context) {
     val ownerId: String? get() = prefs.getString(KEY_OWNER, null)
     val username: String? get() = prefs.getString(KEY_USERNAME, null)
 
-    /** Il server ha rifiutato la sessione: servono di nuovo nome utente e password. */
+    /** Il server ha rifiutato la sessione: servono di nuovo email e password. */
     var expired: Boolean
         get() = prefs.getBoolean(KEY_EXPIRED, false)
         set(value) {

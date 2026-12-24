@@ -5,26 +5,27 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from app.passwords import MAX_PASSWORD, MIN_PASSWORD, normalize_username, valid_username
+from app.passwords import MAX_EMAIL, MAX_PASSWORD, MIN_PASSWORD, normalize_username, valid_email
 
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
-def _valid_username(value: str) -> str:
-    username = normalize_username(value)
-    if not valid_username(username):
-        raise ValueError("Nome utente non valido")
-    return username
+def _valid_email(value: str) -> str:
+    email = normalize_username(value)
+    if not valid_email(email):
+        raise ValueError("Email non valida")
+    return email
 
 
-NewUsername = Annotated[str, Field(max_length=60), AfterValidator(_valid_username)]
+NewEmail = Annotated[str, Field(max_length=MAX_EMAIL), AfterValidator(_valid_email)]
 NewPassword = Annotated[str, Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)]
 
 
 class LoginRequest(ApiModel):
-    username: str = Field(min_length=1, max_length=60)
+    # Email, oppure il vecchio nome utente. Il campo si chiama così per le app già installate.
+    username: str = Field(min_length=1, max_length=MAX_EMAIL)
     password: str = Field(min_length=1, max_length=MAX_PASSWORD)
     device_name: str = Field(default="Browser", min_length=1, max_length=80)
 
@@ -56,7 +57,7 @@ class UserOut(ApiModel):
 
 
 class UserCreate(ApiModel):
-    username: NewUsername
+    username: NewEmail
     password: NewPassword
     is_admin: bool = False
 
@@ -68,6 +69,20 @@ class PasswordReset(ApiModel):
 class PasswordChange(ApiModel):
     current_password: str = Field(min_length=1, max_length=MAX_PASSWORD)
     new_password: NewPassword
+
+
+class PasswordForgot(ApiModel):
+    email: str = Field(min_length=1, max_length=MAX_EMAIL)
+
+
+class PasswordRecovery(ApiModel):
+    token: str = Field(min_length=1, max_length=1000)
+    password: NewPassword
+
+
+class EmailChange(ApiModel):
+    current_password: str = Field(min_length=1, max_length=MAX_PASSWORD)
+    email: NewEmail
 
 
 class UserStatus(ApiModel):
