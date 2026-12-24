@@ -20,6 +20,7 @@ object VDriveColors {
     val RedText = Color(0xFFFF6B6B)
     val Good = Color(0xFF4ADE80)
     val Warning = Color(0xFFFBBF24)
+    val Route = Color(0xFF3987E5)
 }
 
 private val colors = darkColorScheme(

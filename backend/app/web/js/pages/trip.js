@@ -1,17 +1,9 @@
 import { api } from '../api.js';
 import { lineChart, lineGroup } from '../charts.js';
 import { h } from '../dom.js';
-import { duration, longDate, num, time } from '../format.js';
+import { dayKey, duration, longDate, num, time } from '../format.js';
+import { hasRoute, routeMap, speedLegend } from '../map.js';
 import { card, empty, faultDescription, stateBadge, tile, tiles } from '../ui.js';
-
-const MAP_STYLE = 'https://tiles.openfreemap.org/styles/dark';
-// Stesse fasce e colori della mappa nell'app Android.
-const SPEED_COLORS = [
-  { max: 50, color: '#4ADE80', label: 'Sotto 50 km/h' },
-  { max: 100, color: '#FBBF24', label: '50–100 km/h' },
-  { max: Infinity, color: '#FF6B6B', label: 'Oltre 100 km/h' },
-];
-const UNKNOWN_SPEED = '#A7ADB8';
 
 const SERIES = [
   { key: 'speed_kmh', title: 'Velocità', unit: 'km/h', digits: 0 },
@@ -22,63 +14,6 @@ const SERIES = [
   { key: 'voltage_v', title: 'Tensione batteria', unit: 'V', digits: 1 },
   { key: 'altitude_m', title: 'Altitudine', unit: 'm', digits: 0 },
 ];
-
-let mapLibrary;
-
-function loadMapLibrary() {
-  mapLibrary ??= new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'vendor/maplibre-gl.js';
-    script.onload = () => resolve(window.maplibregl);
-    script.onerror = () => reject(new Error('Impossibile caricare la mappa'));
-    document.head.append(script);
-  });
-  return mapLibrary;
-}
-
-function speedColor(speed) {
-  if (speed === null || speed === undefined) return UNKNOWN_SPEED;
-  return SPEED_COLORS.find((band) => speed < band.max).color;
-}
-
-function trackFeatures(track) {
-  const coordinates = track.geometry.coordinates;
-  const speeds = track.properties.speeds_kmh;
-  const features = [];
-  for (let index = 1; index < coordinates.length; index += 1) {
-    features.push({
-      type: 'Feature',
-      properties: { color: speedColor(speeds[index - 1]) },
-      geometry: { type: 'LineString', coordinates: [coordinates[index - 1], coordinates[index]] },
-    });
-  }
-  return { type: 'FeatureCollection', features };
-}
-
-async function drawMap(container, track) {
-  const maplibregl = await loadMapLibrary();
-  const coordinates = track.geometry.coordinates;
-  const bounds = coordinates.reduce((box, point) => box.extend(point), new maplibregl.LngLatBounds(coordinates[0], coordinates[0]));
-  const map = new maplibregl.Map({ container, style: MAP_STYLE, bounds, fitBoundsOptions: { padding: 32 }, attributionControl: { compact: true } });
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-  map.on('load', () => {
-    map.addSource('route', { type: 'geojson', data: trackFeatures(track) });
-    map.addLayer({
-      id: 'route',
-      type: 'line',
-      source: 'route',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': ['get', 'color'], 'line-width': 4 },
-    });
-    const markers = [
-      [coordinates[0], 'Partenza'],
-      [coordinates.at(-1), 'Arrivo'],
-    ];
-    for (const [point, label] of markers) {
-      new maplibregl.Marker({ element: h('div', { class: `map-pin ${label === 'Partenza' ? 'start' : 'end'}`, title: label, 'aria-label': label }) }).setLngLat(point).addTo(map);
-    }
-  });
-}
 
 export async function tripPage(id) {
   const [trip, track, samples, faults] = await Promise.all([
@@ -92,7 +27,7 @@ export async function tripPage(id) {
   const header = h(
     'div',
     { class: 'page-header' },
-    h('div', {}, h('a', { class: 'back', href: '#/viaggi' }, '← Viaggi'), h('h1', {}, longDate(trip.started_at)), h('p', { class: 'muted' }, `${time(trip.started_at)} – ${trip.ended_at ? time(trip.ended_at) : 'in corso'}`)),
+    h('div', {}, h('a', { class: 'back', href: `#/viaggi?giorno=${dayKey(trip.started_at)}` }, '← Viaggi'), h('h1', {}, longDate(trip.started_at)), h('p', { class: 'muted' }, `${time(trip.started_at)} – ${trip.ended_at ? time(trip.ended_at) : 'in corso'}`)),
   );
 
   const summary = stats
@@ -107,13 +42,8 @@ export async function tripPage(id) {
       )
     : empty('Il viaggio non è ancora concluso: le statistiche arrivano alla fine.');
 
-  const hasTrack = track.geometry.coordinates.length >= 2;
+  const hasTrack = hasRoute(track);
   const mapContainer = h('div', { class: 'map', role: 'region', 'aria-label': 'Percorso del viaggio' });
-  const legend = h(
-    'div',
-    { class: 'legend' },
-    SPEED_COLORS.map((band) => h('span', { class: 'legend-item' }, h('span', { class: 'legend-swatch', style: `background:${band.color}` }), band.label)),
-  );
 
   const points = samples.map((sample) => ({ ...sample, t: new Date(sample.ts).getTime() }));
   const domain = points.length ? [points[0].t, points.at(-1).t] : [0, 1];
@@ -137,7 +67,7 @@ export async function tripPage(id) {
       card('Percorso', {
         wide: true,
         subtitle: 'Colorato in base alla velocità. Le zone private non vengono registrate.',
-        body: hasTrack ? [mapContainer, legend] : empty('Nessuna posizione GPS per questo viaggio.'),
+        body: hasTrack ? [mapContainer, speedLegend()] : empty('Nessuna posizione GPS per questo viaggio.'),
       }),
       charts.map(({ series, chart, readout }) => card(series.title, { subtitle: series.unit, body: chart, extra: readout })),
       tripFaults.length
@@ -154,7 +84,9 @@ export async function tripPage(id) {
   setTimeout(() => {
     for (const { chart, readout, values, format } of charts) lineChart(chart, { points: values, domain, format, group, readout });
     if (hasTrack) {
-      drawMap(mapContainer, track).catch((error) => mapContainer.replaceChildren(empty(error.message)));
+      routeMap(mapContainer)
+        .then((map) => map.show([{ id: trip.id, track }]))
+        .catch((error) => mapContainer.replaceChildren(empty(error.message)));
     }
   });
   return content;

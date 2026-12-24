@@ -36,6 +36,33 @@ export const shortDate = (value) => shortDateFormat.format(new Date(value));
 export const time = (value) => timeFormat.format(new Date(value));
 export const longDate = (value) => weekdayFormat.format(new Date(value));
 
+const dayKeyFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayFormat = new Intl.DateTimeFormat(LOCALE, { timeZone: TIME_ZONE, weekday: 'long', day: 'numeric', month: 'long' });
+
+// Giorno italiano "AAAA-MM-GG": si può confrontare e ordinare come testo.
+export const dayKey = (value) => dayKeyFormat.format(new Date(value));
+
+export function dayLabel(value) {
+  const day = dayKey(value);
+  const today = dayKey(Date.now());
+  if (day === today) return 'Oggi';
+  // Mezzogiorno UTC di ieri: resta nel giorno giusto anche al cambio dell'ora.
+  if (day === dayKey(Date.parse(`${today}T12:00:00Z`) - 86_400_000)) return 'Ieri';
+  const label = day.slice(0, 4) === today.slice(0, 4) ? dayFormat.format(new Date(value)) : longDate(value);
+  return label[0].toUpperCase() + label.slice(1);
+}
+
+// Data e ora italiane "AAAA-MM-GGTHH:MM" per i campi datetime-local, qualunque sia il fuso del browser.
+const inputFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+export const toLocalInput = (value) => inputFormat.format(new Date(value)).replace(' ', 'T');
+
+export function fromLocalInput(text) {
+  const wanted = Date.parse(`${text}:00Z`);
+  const offset = (instant) => Date.parse(`${toLocalInput(instant)}:00Z`) - instant;
+  // Il secondo passaggio corregge le ore vicine al cambio dell'ora legale.
+  return new Date(wanted - offset(wanted - offset(wanted)));
+}
+
 // I periodi aggregati arrivano come date locali "AAAA-MM-GG": vanno lette senza fuso.
 export function periodLabel(isoDate, bucket, long = false) {
   const [year, month, day] = isoDate.split('-').map(Number);

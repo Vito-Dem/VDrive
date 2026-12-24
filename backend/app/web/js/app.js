@@ -30,10 +30,10 @@ function resolve(path, params) {
   if (trip) return { section: '/viaggi', title: 'Viaggio', load: () => tripPage(trip[1]) };
   const routes = {
     '/': { title: 'Panoramica', load: () => overviewPage(params) },
-    '/viaggi': { title: 'Viaggi', load: tripsPage },
+    '/viaggi': { title: 'Viaggi', load: () => tripsPage(params) },
     '/errori': { title: 'Errori', load: faultsPage },
     '/dati': { title: 'Dati OBD', load: () => dataPage(params) },
-    '/rifornimenti': { title: 'Rifornimenti', load: fuelPage },
+    '/rifornimenti': { title: 'Rifornimenti', load: () => fuelPage(render) },
     '/account': { title: 'Account', load: () => accountPage(session, render) },
     ...(session.is_admin ? { '/utenti': { title: 'Utenti', load: () => usersPage(session, render) } } : {}),
   };

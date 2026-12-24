@@ -30,6 +30,7 @@ import it.vdrive.app.ui.MetricTile
 import it.vdrive.app.ui.ScreenColumn
 import it.vdrive.app.ui.VCard
 import it.vdrive.app.ui.formatDay
+import it.vdrive.app.ui.formatTime
 import it.vdrive.app.ui.oneDecimal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,6 +41,7 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -63,9 +65,12 @@ fun TripDetailScreen(tripId: String, onBack: () -> Unit) {
     }
     val current = trip
     ScreenColumn(current?.let { formatDay(it.startedAt) } ?: "Viaggio", onBack = onBack) {
-        val route = samples.filter { it.lat != null && it.lon != null }
+        if (current != null) {
+            SecondaryText(listOfNotNull(current.startedAt, current.endedAt).joinToString(" – ") { formatTime(it) })
+        }
+        val route = remember(samples) { samples.filter { it.lat != null && it.lon != null } }
         if (route.size >= 2) {
-            TripMap(route)
+            TripMap(remember(route) { listOf(route) })
         } else {
             EmptyMessage("Percorso non disponibile", "Non ci sono punti GPS utilizzabili per questo viaggio.")
         }
@@ -103,22 +108,37 @@ private fun speedColor(speed: Double?) = when {
     else -> "#FF6B6B"
 }
 
-private fun routeFeatures(route: List<SampleEntity>): FeatureCollection {
-    val step = (route.size / MAX_MAP_POINTS).coerceAtLeast(1)
-    val points = route.filterIndexed { index, _ -> index % step == 0 }
-    val features = points.zipWithNext { start, end ->
-        val line = LineString.fromLngLats(
-            listOf(Point.fromLngLat(start.lon!!, start.lat!!), Point.fromLngLat(end.lon!!, end.lat!!)),
-        )
-        Feature.fromGeometry(line).apply {
-            addStringProperty("color", speedColor(start.obdSpeedKmh ?: start.gpsSpeedKmh))
+/** Un'unica linea per ogni tratto dello stesso colore: segmenti troppo corti sparirebbero allontanando la mappa. */
+private fun routeFeatures(routes: List<List<SampleEntity>>): FeatureCollection {
+    val step = (routes.sumOf { it.size } / MAX_MAP_POINTS).coerceAtLeast(1)
+    val features = mutableListOf<Feature>()
+    for (route in routes) {
+        val points = route.filterIndexed { index, _ -> index % step == 0 || index == route.lastIndex }
+        val colors = points.dropLast(1).map { speedColor(it.obdSpeedKmh ?: it.gpsSpeedKmh) }
+        var start = 0
+        for (index in colors.indices) {
+            if (index < colors.lastIndex && colors[index + 1] == colors[index]) continue
+            val line = points.subList(start, index + 2).map { Point.fromLngLat(it.lon!!, it.lat!!) }
+            features += Feature.fromGeometry(LineString.fromLngLats(line)).apply { addStringProperty("color", colors[index]) }
+            start = index + 1
         }
     }
     return FeatureCollection.fromFeatures(features)
 }
 
+/** Soste, partenza e arrivo, con gli stessi colori della cronologia. */
+private fun stopFeatures(routes: List<List<SampleEntity>>): FeatureCollection {
+    fun stop(sample: SampleEntity, color: String) =
+        Feature.fromGeometry(Point.fromLngLat(sample.lon!!, sample.lat!!)).apply { addStringProperty("color", color) }
+    val pauses = routes.drop(1).map { stop(it.first(), "#3987E5") }
+    return FeatureCollection.fromFeatures(
+        pauses + stop(routes.first().first(), "#F3F4F6") + stop(routes.last().last(), "#D92B3A"),
+    )
+}
+
+/** Mappa di uno o più viaggi in ordine di tempo, ognuno con almeno due punti GPS. */
 @Composable
-private fun TripMap(route: List<SampleEntity>) {
+internal fun TripMap(routes: List<List<SampleEntity>>) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
@@ -141,10 +161,11 @@ private fun TripMap(route: List<SampleEntity>) {
             mapView.onDestroy()
         }
     }
-    LaunchedEffect(mapView, route) {
+    LaunchedEffect(mapView, routes) {
         mapView.getMapAsync { map ->
             map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
-                style.addSource(GeoJsonSource("route", routeFeatures(route)))
+                style.addSource(GeoJsonSource("route", routeFeatures(routes)))
+                style.addSource(GeoJsonSource("stops", stopFeatures(routes)))
                 style.addLayer(
                     LineLayer("route-line", "route").withProperties(
                         PropertyFactory.lineColor(Expression.get("color")),
@@ -153,8 +174,16 @@ private fun TripMap(route: List<SampleEntity>) {
                         PropertyFactory.lineJoin("round"),
                     ),
                 )
+                style.addLayer(
+                    CircleLayer("stop-points", "stops").withProperties(
+                        PropertyFactory.circleColor(Expression.get("color")),
+                        PropertyFactory.circleRadius(5f),
+                        PropertyFactory.circleStrokeColor("#F3F4F6"),
+                        PropertyFactory.circleStrokeWidth(2f),
+                    ),
+                )
                 val bounds = LatLngBounds.Builder()
-                    .includes(route.map { LatLng(it.lat!!, it.lon!!) })
+                    .includes(routes.flatten().map { LatLng(it.lat!!, it.lon!!) })
                     .build()
                 map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 56))
             }

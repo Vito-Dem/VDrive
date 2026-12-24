@@ -20,6 +20,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
 
 class SessionExpiredException : IOException("Sessione scaduta")
@@ -115,9 +116,10 @@ class ApiClient(context: Context) {
         val body = JSONObject()
             .put("id", entry.id)
             .put("filled_at", iso(entry.filledAt))
-            .put("liters", entry.liters)
+            .put("liters", entry.liters ?: JSONObject.NULL)
+            .put("price_eur_l", entry.priceEurL ?: JSONObject.NULL)
             .put("total_eur", entry.totalEur ?: JSONObject.NULL)
-            .put("odometer_km", entry.odometerKm)
+            .put("odometer_km", entry.odometerKm ?: JSONObject.NULL)
             .put("full_tank", entry.fullTank)
         call("POST", "/v1/fuel-logs", body)
     }
@@ -172,6 +174,25 @@ class ApiClient(context: Context) {
             )
         }
         call("POST", "/v1/diagnostics/explorations/$explorationId/entries", JSONObject().put("entries", items))
+    }
+
+    /** Gli ultimi [FUEL_LIMIT] rifornimenti, dal più recente. */
+    fun fuel(): List<FuelEntity> {
+        val items = JSONArray(get("/v1/fuel-logs?limit=$FUEL_LIMIT"))
+        return (0 until items.length()).map { index ->
+            val item = items.getJSONObject(index)
+            fun number(name: String) = if (item.isNull(name)) null else item.getDouble(name)
+            FuelEntity(
+                id = item.getString("id"),
+                filledAt = OffsetDateTime.parse(item.getString("filled_at")).toInstant().toEpochMilli(),
+                liters = number("liters"),
+                priceEurL = number("price_eur_l"),
+                totalEur = number("total_eur"),
+                odometerKm = number("odometer_km")?.toInt(),
+                fullTank = item.getBoolean("full_tank"),
+                synced = true,
+            )
+        }
     }
 
     fun deleteFuel(id: String) {
@@ -266,6 +287,9 @@ class ApiClient(context: Context) {
     }
 
     companion object {
+        /** Il massimo accettato dal server. */
+        const val FUEL_LIMIT = 500
+
         private val JSON = "application/json".toMediaType()
         private val sessionLock = Any()
 

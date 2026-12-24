@@ -185,14 +185,3 @@ internal fun TripCard(trip: TripEntity, onOpenTrip: (String) -> Unit) {
         }
     }
 }
-
-@Composable
-fun TripsScreen(onOpenTrip: (String) -> Unit) {
-    val context = LocalContext.current
-    val trips by remember { VDriveDatabase.get(context).trips().observeFinished() }
-        .collectAsStateWithLifecycle(emptyList())
-    ScreenColumn("Viaggi") {
-        if (trips.isEmpty()) EmptyMessage("Nessun viaggio", "Qui troverai percorsi, distanze e consumi.")
-        trips.forEach { TripCard(it, onOpenTrip) }
-    }
-}

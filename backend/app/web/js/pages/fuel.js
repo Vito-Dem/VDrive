@@ -1,48 +1,141 @@
 import { api } from '../api.js';
 import { barChart } from '../charts.js';
 import { h } from '../dom.js';
-import { date, euro, num } from '../format.js';
-import { card, dataTable, empty, tile, tiles } from '../ui.js';
+import { date, euro, fromLocalInput, num, time, toLocalInput } from '../format.js';
+import { card, dataTable, empty, field, formCard, tile, tiles } from '../ui.js';
 
-export async function fuelPage() {
-  const logs = (await api('/fuel-logs?limit=500')).sort((a, b) => a.odometer_km - b.odometer_km);
-  const header = h('div', { class: 'page-header' }, h('h1', {}, 'Rifornimenti'));
-  if (!logs.length) return [header, empty('Nessun rifornimento. Puoi registrarli dall’app, nella sezione Rifornimenti.')];
+const number = (input) => (input.value === '' ? null : Number(input.value));
+const incomplete = (log) => log.liters === null || log.total_eur === null;
 
-  // Consumo tra due pieni: litri messi dopo il pieno precedente diviso i km percorsi.
-  let lastFull = null;
-  let litersSinceFull = 0;
-  const rows = logs.map((log) => {
-    litersSinceFull += log.liters;
-    let consumption = null;
-    if (log.full_tank) {
-      if (lastFull && log.odometer_km > lastFull.odometer_km) consumption = (litersSinceFull / (log.odometer_km - lastFull.odometer_km)) * 100;
-      lastFull = log;
-      litersSinceFull = 0;
+// Litri, prezzo e spesa: con due valori il terzo si calcola, e si ricalcola se uno cambia.
+function amountFields(log) {
+  const amount = (label, value, max, min) => field(label, { type: 'number', inputmode: 'decimal', step: 'any', min, max, value });
+  const liters = amount('Litri', log?.liters, 200, 0.01);
+  const price = amount('Prezzo al litro (€)', log?.price_eur_l, 10, 0.001);
+  const total = amount('Spesa totale (€)', log?.total_eur, 1000, 0);
+  // Dal valore toccato meno di recente, che è quello da ricalcolare, al più recente.
+  let order = [price, liters, total];
+
+  function complete(changed) {
+    const others = order.filter((item) => item !== changed);
+    if (changed.input.value === '') {
+      order = [changed, ...others];
+      return;
     }
-    const pricePerLiter = log.total_eur ? log.total_eur / log.liters : null;
-    return { log, consumption, pricePerLiter };
+    order = [...others, changed];
+    const [target, ...sources] = order;
+    if (sources.some((item) => !(number(item.input) > 0))) return;
+    const [l, p, t] = [liters, price, total].map((item) => number(item.input));
+    // Lo scontrino può differire di qualche centesimo: in quel caso resta quello che è scritto.
+    if (l && p && t && Math.abs(l * p - t) <= 0.02 + l * 0.0005) return;
+    if (target === total) total.input.value = (l * p).toFixed(2);
+    else if (target === price) price.input.value = (t / l).toFixed(3);
+    else liters.input.value = (t / p).toFixed(2);
+  }
+
+  for (const item of order) item.input.addEventListener('change', () => complete(item));
+  return { liters, price, total };
+}
+
+// Modulo per un rifornimento nuovo, oppure per completare o correggere `log`.
+function fuelForm(log, reload, close) {
+  const initialTime = toLocalInput(log?.filled_at ?? Date.now());
+  const when = field('Data e ora', { type: 'datetime-local', required: true, value: initialTime });
+  const { liters, price, total } = amountFields(log);
+  const odometer = field('Chilometri totali', { type: 'number', inputmode: 'numeric', step: 1, min: 0, max: 2000000, value: log?.odometer_km });
+  const fullTank = h('input', { type: 'checkbox', id: 'fuel-full', checked: log?.full_tank ?? true });
+  const id = log?.id ?? crypto.randomUUID();
+
+  const cancel = h('button', { class: 'ghost small', type: 'button', onclick: close }, 'Annulla');
+  const remove = log && h('button', { class: 'ghost small', type: 'button' }, 'Elimina');
+  remove?.addEventListener('click', async () => {
+    if (!confirm(`Eliminare il rifornimento del ${date(log.filled_at)}?`)) return;
+    remove.disabled = true;
+    try {
+      await api(`/fuel-logs/${id}`, { method: 'DELETE' });
+      reload();
+    } catch (error) {
+      remove.disabled = false;
+      alert(error.message);
+    }
   });
 
-  const spent = logs.reduce((sum, log) => sum + (log.total_eur ?? 0), 0);
-  const liters = logs.reduce((sum, log) => sum + log.liters, 0);
-  const priced = logs.filter((log) => log.total_eur);
-  const averagePrice = priced.length ? priced.reduce((sum, log) => sum + log.total_eur, 0) / priced.reduce((sum, log) => sum + log.liters, 0) : null;
-  const fulls = logs.filter((log) => log.full_tank);
-  const realConsumption =
-    fulls.length >= 2
-      ? (logs.filter((log) => log.odometer_km > fulls[0].odometer_km && log.odometer_km <= fulls.at(-1).odometer_km).reduce((sum, log) => sum + log.liters, 0) /
-          (fulls.at(-1).odometer_km - fulls[0].odometer_km)) *
-        100
-      : null;
-  const distance = logs.at(-1).odometer_km - logs[0].odometer_km;
+  const form = formCard(log ? 'Modifica rifornimento' : 'Nuovo rifornimento', {
+    subtitle: 'Serve solo la data. Tra litri, prezzo e spesa bastano due valori: il terzo si calcola da solo.',
+    fields: [when, h('label', { class: 'check', for: 'fuel-full' }, fullTank, ' Ho fatto il pieno'), liters, price, total, odometer],
+    submit: 'Salva',
+    async action() {
+      // Se l'ora non cambia restano anche i secondi registrati dal telefono.
+      const filledAt = log && when.input.value === initialTime ? new Date(log.filled_at) : fromLocalInput(when.input.value);
+      if (filledAt > new Date()) throw new Error('La data è nel futuro.');
+      const values = {
+        filled_at: filledAt.toISOString(),
+        liters: number(liters.input),
+        price_eur_l: number(price.input),
+        total_eur: number(total.input),
+        odometer_km: number(odometer.input),
+        full_tank: fullTank.checked,
+      };
+      if (log) await api(`/fuel-logs/${id}`, { method: 'PUT', body: values });
+      else await api('/fuel-logs', { method: 'POST', body: { id, ...values } });
+      reload();
+      return 'Rifornimento salvato.';
+    },
+  });
+  form.classList.add('wide');
+  form.querySelector('.card-header').append(h('div', { class: 'topbar-actions' }, remove, cancel));
+  return form;
+}
+
+export async function fuelPage(reload) {
+  const logs = (await api('/fuel-logs?limit=500')).sort((a, b) => new Date(a.filled_at) - new Date(b.filled_at));
+  const editor = h('div', { class: 'editor' });
+  const close = () => editor.replaceChildren();
+  const open = (log) => {
+    editor.replaceChildren(fuelForm(log, reload, close));
+    editor.scrollIntoView({ block: 'start' });
+    editor.querySelector('input').focus({ preventScroll: true });
+  };
+  const add = h('button', { class: 'primary', type: 'button', onclick: () => open(null) }, 'Aggiungi rifornimento');
+  const header = [h('div', { class: 'page-header' }, h('h1', {}, 'Rifornimenti'), add), editor];
+  if (!logs.length) return [...header, empty('Nessun rifornimento. Puoi aggiungerli qui o dall’app, nella sezione Rifornimenti.')];
+
+  // Consumo tra due pieni con i chilometri: litri messi dopo il primo diviso i km percorsi.
+  // Se mancano i litri di un rifornimento, quel tratto non si può calcolare.
+  let previousKm = null;
+  let litersSince = null;
+  let measuredLiters = 0;
+  let distance = 0;
+  const rows = logs.map((log) => {
+    if (litersSince !== null) litersSince = log.liters === null ? null : litersSince + log.liters;
+    let consumption = null;
+    if (log.full_tank && log.odometer_km !== null) {
+      const km = log.odometer_km - previousKm;
+      if (previousKm !== null && litersSince !== null && km > 0) {
+        consumption = (litersSince / km) * 100;
+        measuredLiters += litersSince;
+        distance += km;
+      }
+      previousKm = log.odometer_km;
+      litersSince = 0;
+    }
+    return { log, consumption };
+  });
+  const realConsumption = distance ? (measuredLiters / distance) * 100 : null;
+  // Chi non inserisce i chilometri non vede colonne e riquadri sempre vuoti.
+  const hasKm = logs.some((log) => log.odometer_km !== null);
+
+  const sum = (items, key) => items.reduce((result, log) => result + (log[key] ?? 0), 0);
+  const priced = logs.filter((log) => log.liters && log.total_eur);
+  const averagePrice = priced.length ? sum(priced, 'total_eur') / sum(priced, 'liters') : null;
+  const toComplete = logs.filter(incomplete).length;
 
   const months = new Map();
   for (const log of logs) {
-    const key = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit' }).format(new Date(log.filled_at));
+    const key = toLocalInput(log.filled_at).slice(0, 7);
     const entry = months.get(key) ?? { spent: 0, liters: 0, count: 0 };
     entry.spent += log.total_eur ?? 0;
-    entry.liters += log.liters;
+    entry.liters += log.liters ?? 0;
     entry.count += 1;
     months.set(key, entry);
   }
@@ -54,22 +147,31 @@ export async function fuelPage() {
       const title = new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(year, month - 1, 15));
       return { label, value: entry.spent, title, rows: [['Spesa', euro(entry.spent)], ['Litri', num(entry.liters, 1)], ['Rifornimenti', num(entry.count)]] };
     });
-  const priceItems = rows
-    .filter((row) => row.pricePerLiter)
-    .map((row) => ({ label: date(row.log.filled_at), value: row.pricePerLiter, title: date(row.log.filled_at), rows: [['Prezzo', `${num(row.pricePerLiter, 3)} €/l`], ['Litri', num(row.log.liters, 1)]] }));
+  const priceItems = logs
+    .filter((log) => log.price_eur_l)
+    .map((log) => ({ label: date(log.filled_at), value: log.price_eur_l, title: date(log.filled_at), rows: [['Prezzo', `${num(log.price_eur_l, 3)} €/l`], ['Litri', num(log.liters, 1)]] }));
 
   const spendChart = h('div', { class: 'chart', 'data-label': 'Spesa carburante per mese' });
+  const orDash = (value, format) => (value === null ? '—' : format(value));
   const table = dataTable(
-    [{ label: 'Data' }, { label: 'Km', numeric: true }, { label: 'Litri', numeric: true }, { label: 'Spesa', numeric: true }, { label: '€/l', numeric: true }, { label: 'Pieno' }, { label: 'Consumo', numeric: true }],
-    [...rows].reverse().map(({ log, consumption, pricePerLiter }) => ({
+    [
+      { label: 'Data' },
+      { label: 'Pieno' },
+      { label: 'Litri', numeric: true },
+      { label: '€/l', numeric: true },
+      { label: 'Spesa', numeric: true },
+      ...(hasKm ? [{ label: 'Km', numeric: true }, { label: 'Consumo', numeric: true }] : []),
+      { label: '' },
+    ],
+    [...rows].reverse().map(({ log, consumption }) => ({
       cells: [
-        date(log.filled_at),
-        num(log.odometer_km),
-        num(log.liters, 2),
-        euro(log.total_eur),
-        pricePerLiter ? num(pricePerLiter, 3) : 'n/d',
+        `${date(log.filled_at)} ${time(log.filled_at)}`,
         log.full_tank ? 'Sì' : 'No',
-        consumption ? `${num(consumption, 1)} l/100 km` : '—',
+        orDash(log.liters, (value) => num(value, 2)),
+        orDash(log.price_eur_l, (value) => num(value, 3)),
+        orDash(log.total_eur, euro),
+        ...(hasKm ? [orDash(log.odometer_km, num), orDash(consumption, (value) => `${num(value, 1)} l/100 km`)] : []),
+        h('button', { class: 'ghost small', type: 'button', onclick: () => open(log) }, incomplete(log) ? 'Completa' : 'Modifica'),
       ],
     })),
   );
@@ -77,17 +179,22 @@ export async function fuelPage() {
   setTimeout(() => barChart(spendChart, { items: monthItems, format: (value) => euro(value).replace(',00', '') }));
 
   return [
-    header,
+    ...header,
     tiles(
-      tile('Spesa totale', euro(spent), '', `${logs.length} rifornimenti`),
-      tile('Litri', num(liters, 1), 'l'),
+      tile('Spesa totale', euro(sum(logs, 'total_eur')), '', logs.length === 1 ? '1 rifornimento' : `${logs.length} rifornimenti`),
+      tile('Litri', num(sum(logs, 'liters'), 1), 'l'),
       tile('Prezzo medio', num(averagePrice, 3), '€/l'),
-      tile('Consumo reale', num(realConsumption, 1), 'l/100 km', realConsumption ? 'Dal primo all’ultimo pieno' : 'Servono almeno due pieni'),
-      tile('Costo al km', distance > 0 && realConsumption && averagePrice ? euro((realConsumption / 100) * averagePrice) : 'n/d', '', 'Solo carburante'),
+      hasKm ? tile('Consumo reale', num(realConsumption, 1), 'l/100 km', realConsumption ? 'Tra i pieni con i chilometri' : 'Servono due pieni con litri e chilometri') : null,
+      hasKm ? tile('Costo al km', realConsumption && averagePrice ? euro((realConsumption / 100) * averagePrice) : 'n/d', '', 'Solo carburante') : null,
     ),
     h(
       'div',
       { class: 'grid' },
+      card('Tutti i rifornimenti', {
+        wide: true,
+        subtitle: toComplete ? `${toComplete} da completare con litri, prezzo o spesa` : null,
+        body: table,
+      }),
       card('Spesa per mese', {
         wide: true,
         body: spendChart,
@@ -103,7 +210,6 @@ export async function fuelPage() {
             })(),
           })
         : null,
-      card('Tutti i rifornimenti', { wide: true, body: table }),
     ),
   ];
 }

@@ -118,9 +118,10 @@ class FuelLog(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     filled_at: Mapped[datetime] = mapped_column(index=True)
-    liters: Mapped[float] = mapped_column(Float)
+    liters: Mapped[float | None] = mapped_column(Float)
+    price_eur_l: Mapped[float | None] = mapped_column(Float)
     total_eur: Mapped[float | None] = mapped_column(Float)
-    odometer_km: Mapped[int] = mapped_column(Integer)
+    odometer_km: Mapped[int | None] = mapped_column(Integer)
     full_tank: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

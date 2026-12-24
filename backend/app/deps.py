@@ -62,10 +62,21 @@ async def current_device(
     if credentials is not None:
         device_id = read_access_token(credentials.credentials)
     elif request.method in _SAFE_METHODS:
-        # Per i dati dell'auto il sito è in sola lettura: con il cookie non si possono modificare,
-        # così una pagina esterna non può sfruttare la sessione del browser.
+        # Con il cookie i dati dell'auto sono in sola lettura, così una pagina esterna non può
+        # sfruttare la sessione del browser. Unica eccezione i rifornimenti: vedi editing_device.
         device_id = _cookie_device(request)
     return (await _active_session(session, device_id)).device
+
+
+async def editing_device(
+    request: Request,
+    session: Session,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Device:
+    """Per i dati modificabili anche dal sito: con il cookie la richiesta deve partire dal sito stesso."""
+    if credentials is not None:
+        return await current_device(request, session, credentials)
+    return (await web_session(request, session)).device
 
 
 async def web_session(request: Request, session: Session) -> WebSession:
@@ -76,6 +87,7 @@ async def web_session(request: Request, session: Session) -> WebSession:
 
 
 CurrentDevice = Annotated[Device, Depends(current_device)]
+EditingDevice = Annotated[Device, Depends(editing_device)]
 CurrentWebSession = Annotated[WebSession, Depends(web_session)]
 
 

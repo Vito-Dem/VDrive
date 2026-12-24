@@ -18,8 +18,9 @@ class SampleLike(Protocol):
 
 
 class FuelLogLike(Protocol):
-    liters: float
-    odometer_km: int
+    filled_at: datetime
+    liters: float | None
+    odometer_km: int | None
     full_tank: bool
 
 
@@ -89,13 +90,21 @@ def compute_trip_stats(samples: list[SampleLike]) -> ComputedStats:
 
 
 def real_liters_per_100km(logs: list[FuelLogLike]) -> float | None:
-    """Consumo reale tra il primo e l'ultimo pieno: i litri del primo pieno non contano."""
-    ordered = sorted(logs, key=lambda log: log.odometer_km)
-    full_indexes = [index for index, log in enumerate(ordered) if log.full_tank]
-    if len(full_indexes) < 2:
-        return None
-    first, last = full_indexes[0], full_indexes[-1]
-    distance = ordered[last].odometer_km - ordered[first].odometer_km
-    if distance <= 0:
-        return None
-    return round(sum(log.liters for log in ordered[first + 1 : last + 1]) / distance * 100, 2)
+    """Consumo reale tra i pieni con i chilometri: i litri del primo pieno non contano.
+
+    Un tratto in cui mancano i litri di un rifornimento si scarta, altrimenti il consumo
+    risulterebbe più basso del vero.
+    """
+    liters = distance = 0.0
+    previous_km: int | None = None
+    since_previous: float | None = None
+    for log in sorted(logs, key=lambda log: log.filled_at):
+        if since_previous is not None:
+            since_previous = since_previous + log.liters if log.liters is not None else None
+        if log.full_tank and log.odometer_km is not None:
+            if previous_km is not None and since_previous is not None and log.odometer_km > previous_km:
+                liters += since_previous
+                distance += log.odometer_km - previous_km
+            previous_km = log.odometer_km
+            since_previous = 0.0
+    return round(liters / distance * 100, 2) if distance else None

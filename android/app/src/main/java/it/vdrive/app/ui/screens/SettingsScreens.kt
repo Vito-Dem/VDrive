@@ -118,7 +118,7 @@ private fun PrimaryAction(label: String, enabled: Boolean = true, onClick: () ->
 fun MoreScreen(onNavigate: (String) -> Unit) {
     ScreenColumn("Altro") {
         MoreRow("Diagnosi", "Errori della centralina", Icons.Outlined.Build) { onNavigate("diagnostics") }
-        MoreRow("Rifornimenti", "Litri, costi e consumo reale", Icons.Outlined.LocalGasStation) { onNavigate("fuel") }
+        MoreRow("Rifornimenti", "Pieni, litri, prezzi e spesa", Icons.Outlined.LocalGasStation) { onNavigate("fuel") }
         MoreRow("Impostazioni", "Dispositivi, server e privacy", Icons.Outlined.Settings) { onNavigate("settings") }
     }
 }

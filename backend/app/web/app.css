@@ -97,6 +97,8 @@ button:disabled { cursor: progress; opacity: 0.6; }
 .form label { margin-top: 8px; font-weight: 600; font-size: 13px; }
 .form label.check { font-weight: 400; font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .form .primary { align-self: flex-start; }
+.editor { scroll-margin-top: 120px; }
+.editor:not(:empty) { margin-bottom: 20px; }
 .form-feedback { color: var(--good); min-height: 1.5em; margin: 0; font-size: 14px; }
 .form-feedback.error { color: var(--accent-text); }
 .reset { margin-top: 12px; }
@@ -242,7 +244,47 @@ section.card > .table-wrap + .ghost, section.card > .footnote + .ghost { margin-
 .legend-swatch { width: 18px; height: 4px; border-radius: 2px; }
 .map-pin { width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--text); }
 .map-pin.start { background: var(--text); }
+.map-pin.pause { background: var(--series-1); }
 .map-pin.end { background: var(--accent); }
+
+/* ---------- viaggi per giorno ---------- */
+
+.trips-layout { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.days { display: flex; flex-direction: column; gap: 10px; }
+.days > .ghost { align-self: flex-start; }
+.day { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--radius); overflow: hidden; scroll-margin-top: 80px; }
+.day h2 { font-size: inherit; }
+.day .footnote { margin: 0; padding: 0 16px 14px; }
+.day-header { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: transparent; color: inherit; border: 0; text-align: left; }
+.day-header:hover { background: var(--surface-high); }
+.day-header:focus-visible { outline-offset: -2px; }
+.day-title { display: block; font-size: 16px; font-weight: 600; }
+.day-totals { display: block; color: var(--text-secondary); font-size: 13px; font-weight: 400; }
+.day-arrow { margin-left: auto; width: 9px; height: 9px; border: solid var(--text-secondary); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.day-header[aria-expanded="true"] .day-arrow { transform: translateY(2px) rotate(225deg); }
+
+.day-map { position: sticky; top: 80px; }
+.day-map .map { height: calc(100vh - 240px); min-height: 320px; }
+.day-map .map[hidden] { display: none; }
+
+.timeline { list-style: none; margin: 0; padding: 4px 8px 14px; }
+
+.stop { display: grid; grid-template-columns: 48px 20px 1fr; column-gap: 10px; align-items: center; min-height: 32px; padding: 0 8px; }
+.stop-times { color: var(--text-secondary); font-size: 13px; line-height: 1.35; text-align: right; font-variant-numeric: tabular-nums; }
+.stop-times span { display: block; }
+.stop-dot { justify-self: center; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--text); background: var(--surface); }
+.stop.first .stop-dot { background: var(--text); }
+.stop.middle .stop-dot { background: var(--series-1); }
+.stop.last .stop-dot { background: var(--accent); }
+.stop-name { font-weight: 600; }
+.stop-name span { color: var(--text-secondary); font-weight: 400; }
+.leg { display: grid; grid-template-columns: 48px 20px 1fr 12px; column-gap: 10px; align-items: center; padding: 0 8px; border-radius: 10px; text-decoration: none; }
+.leg:hover, .leg:focus-visible { background: var(--surface-high); }
+.leg-line { grid-column: 2; justify-self: center; align-self: stretch; width: 4px; border-radius: 2px; background: var(--series-1); }
+.leg-body { padding: 12px 0; min-width: 0; }
+.leg-main { display: block; font-weight: 600; }
+.leg-detail { display: block; color: var(--text-secondary); font-size: 13px; }
+.leg-arrow { width: 8px; height: 8px; border: solid var(--text-secondary); border-width: 2px 2px 0 0; transform: rotate(45deg); }
 
 /* ---------- tabelle ---------- */
 
@@ -320,6 +362,10 @@ tr.clickable:hover td, tr.clickable:focus td { background: var(--surface-high); 
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tile-value { font-size: 22px; }
   .map { height: 320px; }
+  .trips-layout { grid-template-columns: minmax(0, 1fr); }
+  .day-map { position: static; border: 0; padding: 0 16px 8px; }
+  .day { scroll-margin-top: 110px; }
+  .day-map .map { height: 260px; min-height: 0; }
   .hbar-row { grid-template-columns: 96px 1fr 44px; }
   .pickers { grid-template-columns: minmax(0, 1fr); }
 }

@@ -14,7 +14,7 @@ I percorsi GPS rivelano abitudini e luoghi privati. Il sistema raccoglie solo da
 | Utenti | Ogni lettura e scrittura è filtrata per utente; un test controlla tutte le rotte e fallisce se ne manca una. Nemmeno gli amministratori vedono i dati degli altri. Cambiare la password scollega gli altri dispositivi, disattivare un utente toglie subito l'accesso. |
 | Sessioni | Access token da 15 minuti e refresh token a rotazione, salvati sul server solo come hash. |
 | Token rubati | Un token vecchio o sostituito blocca il dispositivo. Se una risposta si perde, il telefono può ritentare. |
-| Sito web | Stesso account del telefono. Cookie `__Host-` HttpOnly, Secure e SameSite=Strict, valido 30 giorni. Con il cookie i dati dell'auto si possono solo leggere: scritture e cancellazioni richiedono il token dell'app. Accesso, uscita e gestione degli account controllano anche l'origine della richiesta. CSP senza script inline. |
+| Sito web | Stesso account del telefono. Cookie `__Host-` HttpOnly, Secure e SameSite=Strict, valido 30 giorni. Con il cookie i dati dell'auto si possono solo leggere, tranne i rifornimenti: le altre scritture e cancellazioni richiedono il token dell'app. Rifornimenti, accesso, uscita e gestione degli account controllano anche l'origine della richiesta. CSP senza script inline. |
 | Telefono | La password non viene salvata. Refresh token cifrato con Android Keystore, nessun backup automatico, solo HTTPS. |
 | Trasporto | Solo HTTPS con HSTS. |
 | API | Validazione stretta, limiti di dimensione e di tentativi. Documentazione disattivata in produzione. |

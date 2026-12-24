@@ -1,6 +1,6 @@
 # API
 
-Base: `https://server/v1`. Tutte le richieste, tranne `/auth/login`, `/auth/refresh`, `/web/login` e `/web/password/forgot|reset`, richiedono `Authorization: Bearer TOKEN`. Le richieste GET accettano anche il cookie di sessione del sito web. Le rotte `/web/...` accettano solo il cookie e, per le modifiche, solo richieste partite dal sito.
+Base: `https://server/v1`. Tutte le richieste, tranne `/auth/login`, `/auth/refresh`, `/web/login` e `/web/password/forgot|reset`, richiedono `Authorization: Bearer TOKEN`. Le richieste GET accettano anche il cookie di sessione del sito web; tra le modifiche lo accettano solo quelle ai rifornimenti, se partite dal sito. Le rotte `/web/...` accettano solo il cookie e, per le modifiche, solo richieste partite dal sito.
 
 Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri risultano inesistenti (404).
 
@@ -16,8 +16,8 @@ Ogni richiesta riguarda solo i dati dell'utente che la fa: quelli degli altri ri
 | POST | `/trips/{id}/finish` | Chiude il viaggio e calcola le statistiche |
 | GET | `/trips/{id}/track` | Restituisce il percorso in GeoJSON |
 | POST/GET | `/dtc-events` | Salva o elenca gli errori |
-| POST/GET | `/fuel-logs` | Salva o elenca i rifornimenti |
-| DELETE | `/fuel-logs/{id}` | Elimina un rifornimento |
+| POST/GET | `/fuel-logs` | Salva o elenca i rifornimenti. È obbligatoria solo la data; con due valori tra litri, prezzo al litro e spesa il terzo si calcola. Un invio ripetuto non modifica quello già salvato |
+| PUT/DELETE | `/fuel-logs/{id}` | Modifica o elimina un rifornimento |
 | GET | `/stats?from=&to=` | Statistiche del periodo |
 | POST/GET | `/diagnostics/scans` | Salva o elenca le scansioni delle centraline fatte dal telefono |
 | POST/GET | `/diagnostics/clears` | Salva o elenca i tentativi di cancellazione degli errori |
